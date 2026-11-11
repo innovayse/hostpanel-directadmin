@@ -20,6 +20,12 @@ public sealed partial class PluginListingTests
     /// <summary>The largest side of a screenshot the marketplace accepts, in pixels.</summary>
     private const int MaxSidePixels = 8000;
 
+    /// <summary>The width every picture in the package is drawn at, in pixels.</summary>
+    private const int ExpectedWidth = 1600;
+
+    /// <summary>The height every picture in the package is drawn at, in pixels.</summary>
+    private const int ExpectedHeight = 1000;
+
     /// <summary>The cover file name.</summary>
     private const string CoverFile = "directadmin-cover.webp";
 
@@ -108,6 +114,8 @@ public sealed partial class PluginListingTests
         Assert.NotNull(size);
         Assert.InRange(size!.Value.Width, 1, MaxSidePixels);
         Assert.InRange(size.Value.Height, 1, MaxSidePixels);
+        Assert.Equal(ExpectedWidth, size.Value.Width);
+        Assert.Equal(ExpectedHeight, size.Value.Height);
     }
 
     /// <summary>Every image in the screenshots folder is a real WebP inside the marketplace limits, there are at most ten, and each has its editable SVG source in the design folder.</summary>
@@ -127,6 +135,8 @@ public sealed partial class PluginListingTests
             Assert.NotNull(size);
             Assert.InRange(size!.Value.Width, 1, MaxSidePixels);
             Assert.InRange(size.Value.Height, 1, MaxSidePixels);
+            Assert.Equal(ExpectedWidth, size.Value.Width);
+            Assert.Equal(ExpectedHeight, size.Value.Height);
             Assert.True(File.Exists(Path.Combine(RepositoryRoot(), "design", Path.GetFileNameWithoutExtension(file) + ".svg")), file + " needs its SVG source");
         }
     }
@@ -139,5 +149,27 @@ public sealed partial class PluginListingTests
 
         Assert.True(File.Exists(path));
         Assert.Contains("<svg", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    /// <summary>The icon the manifest names exists, is an SVG and carries a title, so the marketplace and the host can show it.</summary>
+    [Fact]
+    public void Icon_ExistsAsATitledSvg()
+    {
+        var path = Path.Combine(RepositoryRoot(), "src", "Innovayse.Hostpanel.Plugins.DirectAdmin", "assets", "icon.svg");
+
+        Assert.True(File.Exists(path));
+        var text = File.ReadAllText(path);
+        Assert.Contains("<svg", text, StringComparison.Ordinal);
+        Assert.Contains("<title>DirectAdmin</title>", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The logo file kept in the design folder is the complete header logo: the three text paths and the mark with its four shapes.</summary>
+    [Fact]
+    public void Logo_IsTheCompleteHeaderLogo()
+    {
+        var text = File.ReadAllText(Path.Combine(RepositoryRoot(), "design", "directadmin-logo.svg"));
+
+        Assert.Contains("matrix(.73 -.73 .73 .73 -14.6 51.1)", text, StringComparison.Ordinal);
+        Assert.Equal(7, Regex.Matches(text, "<(path|rect) ").Count);
     }
 }

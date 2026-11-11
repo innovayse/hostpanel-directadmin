@@ -65,4 +65,17 @@ public sealed class DirectAdminRefusalsTests
 
         Assert.Equal(PanelRefusalReason.PasswordRejected, reason);
     }
+
+    /// <summary>A caller value of three characters is left in the sentence and one of four is removed: the boundary is <see cref="DirectAdminRefusals.MinMaskedLength"/>.</summary>
+    [Fact]
+    public void Classify_CallerValueAtTheMinimumLength_IsMaskedOnlyFromThere()
+    {
+        Assert.Equal(4, DirectAdminRefusals.MinMaskedLength);
+
+        var threeCharacters = DirectAdminRefusals.Classify("Unable to change password", null, ["ass"]);
+        var fourCharacters = DirectAdminRefusals.Classify("Unable to change password", null, ["pass"]);
+
+        Assert.Equal(PanelRefusalReason.PasswordRejected, threeCharacters);
+        Assert.Equal(PanelRefusalReason.Other, fourCharacters);
+    }
 }

@@ -96,8 +96,14 @@ Read `rules/` before changing anything. Releases are described in `rules/plugin.
 
 ## Brand assets
 
-The DirectAdmin name and logo belong to their owner and are used here only to identify the integration. The plugin icon, the
-cover and the screenshots show the logo as the DirectAdmin website serves it (https://www.directadmin.com/, the logo in the
-page header), with its shapes and colours unchanged; the icon is the mark alone, with only a role and a title added. The logo
-is always placed on the dark ground it is made for, with clear space of at least half its height around it. The unmodified
-logo file is kept in `design/directadmin-logo.svg`.
+The DirectAdmin name and logo belong to their owner and are used here only to identify the integration. The logo comes from
+the DirectAdmin website (https://www.directadmin.com/, the logo in the page header).
+
+- `design/directadmin-logo.svg` is that header SVG complete, with its paths, shapes and colours unchanged. Only `role="img"`
+  and a `<title>` were added.
+- `assets/icon.svg` is the mark alone (the two arrow shapes of the logo). Compared with the header SVG, its `viewBox` is
+  cropped to the mark, it has an `xmlns`, a `role` and a `<title>`, and the colours that the header SVG sets with the CSS
+  classes `st2` and `st3` are written as `fill` attributes (`#0682B4` and `#31B7E9`, the same values), so a page that inlines the icon cannot clash
+  with its own styles. The shapes and the transform are unchanged.
+- The cover and the screenshots show the logo on the dark ground it is made for (its text is white), with clear space of at
+  least half its height around it.

@@ -75,13 +75,13 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <inheritdoc/>
     public Task<DirectAdminResult<DirectAdminUser>> GetUserAsync(string username, CancellationToken ct)
     {
-        var request = new DirectAdminCall(
+        var call = new DirectAdminCall(
             HttpMethod.Get,
             DirectAdminCommands.ShowUserConfig,
             [Pair(DirectAdminFields.User, username)],
             [username]);
         return QueryAsync(
-            request,
+            call,
             reply => new DirectAdminUser(
                 reply.Field(DirectAdminFields.Domain),
                 reply.Field(DirectAdminFields.Package),
@@ -94,13 +94,13 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <inheritdoc/>
     public Task<DirectAdminResult<DirectAdminUsage>> GetUsageAsync(string username, CancellationToken ct)
     {
-        var request = new DirectAdminCall(
+        var call = new DirectAdminCall(
             HttpMethod.Get,
             DirectAdminCommands.ShowUserUsage,
             [Pair(DirectAdminFields.User, username)],
             [username]);
         return QueryAsync(
-            request,
+            call,
             reply => new DirectAdminUsage(
                 DirectAdminMegabytes.ToBytes(reply.Field(DirectAdminFields.Quota)),
                 DirectAdminMegabytes.ToBytes(reply.Field(DirectAdminFields.Bandwidth))),
@@ -201,7 +201,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
         // The key is created as the account itself (reseller|user), so the address signs in to that account only.
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyBytes)).ToLowerInvariant();
         var name = KeyNamePrefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyNameBytes)).ToLowerInvariant();
-        var request = new DirectAdminCall(
+        var call = new DirectAdminCall(
             HttpMethod.Post,
             DirectAdminCommands.LoginKeys,
             [
@@ -215,7 +215,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
             ],
             [username, name, secret],
             username);
-        return QueryAsync(request, ReadLoginUrl, ct);
+        return QueryAsync(call, ReadLoginUrl, ct);
     }
 
     /// <summary>Builds one argument.</summary>
@@ -245,82 +245,82 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     }
 
     /// <summary>Sends a command that returns nothing and turns the answer into accepted or a classified refusal.</summary>
-    /// <param name="request">The command.</param>
+    /// <param name="call">The command.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Accepted, or the reason the panel refused.</returns>
-    private async Task<DirectAdminResult> CommandAsync(DirectAdminCall request, CancellationToken ct)
+    private async Task<DirectAdminResult> CommandAsync(DirectAdminCall call, CancellationToken ct)
     {
-        var sent = await SendAsync(request, ct);
+        var sent = await SendAsync(call, ct);
         if (sent.Refusal is { } denied)
         {
             return DirectAdminResult.Refuse(denied);
         }
 
-        return sent.Value.Failed ? DirectAdminResult.Refuse(Classify(sent.Value, request)) : DirectAdminResult.Accept();
+        return sent.Value.Failed ? DirectAdminResult.Refuse(Classify(sent.Value, call)) : DirectAdminResult.Accept();
     }
 
     /// <summary>Sends a command that returns a value and turns the answer into that value or a classified refusal.</summary>
     /// <typeparam name="T">The kind of value.</typeparam>
-    /// <param name="request">The command.</param>
+    /// <param name="call">The command.</param>
     /// <param name="read">Reads the value from an answer that carries no error.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The value, or the reason the panel refused.</returns>
-    private async Task<DirectAdminResult<T>> QueryAsync<T>(DirectAdminCall request, Func<DirectAdminReplyWire, T> read, CancellationToken ct)
+    private async Task<DirectAdminResult<T>> QueryAsync<T>(DirectAdminCall call, Func<DirectAdminReplyWire, T> read, CancellationToken ct)
         where T : class
     {
-        var sent = await SendAsync(request, ct);
+        var sent = await SendAsync(call, ct);
         if (sent.Refusal is { } denied)
         {
             return DirectAdminResult<T>.Refuse(denied);
         }
 
-        return sent.Value.Failed ? DirectAdminResult<T>.Refuse(Classify(sent.Value, request)) : DirectAdminResult<T>.Ok(read(sent.Value));
+        return sent.Value.Failed ? DirectAdminResult<T>.Refuse(Classify(sent.Value, call)) : DirectAdminResult<T>.Ok(read(sent.Value));
     }
 
     /// <summary>Picks the refusal reason for an answer that carries an error.</summary>
     /// <param name="reply">The answer.</param>
-    /// <param name="request">The command it answers, whose caller values are removed from the sentences first.</param>
+    /// <param name="call">The command it answers, whose caller values are removed from the sentences first.</param>
     /// <returns>The reason.</returns>
-    private static PanelRefusalReason Classify(DirectAdminReplyWire reply, DirectAdminCall request)
+    private static PanelRefusalReason Classify(DirectAdminReplyWire reply, DirectAdminCall call)
     {
-        return DirectAdminRefusals.Classify(reply.Text, reply.Details, request.CallerInputs);
+        return DirectAdminRefusals.Classify(reply.Text, reply.Details, call.CallerInputs);
     }
 
     /// <summary>Sends one command and reads its answer.</summary>
-    /// <param name="request">The command.</param>
+    /// <param name="call">The command.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The flattened answer, or an access refusal when the panel rejected the credentials (HTTP 401 or 403).</returns>
     /// <exception cref="DirectAdminApiException">The panel answered a server error, or something that is not its JSON.</exception>
-    private async Task<DirectAdminResult<DirectAdminReplyWire>> SendAsync(DirectAdminCall request, CancellationToken ct)
+    private async Task<DirectAdminResult<DirectAdminReplyWire>> SendAsync(DirectAdminCall call, CancellationToken ct)
     {
         var query = new List<KeyValuePair<string, string>> { Pair(DirectAdminFields.Json, DirectAdminFields.Yes) };
-        if (request.Method == HttpMethod.Get)
+        if (call.Method == HttpMethod.Get)
         {
-            query.AddRange(request.Arguments);
+            query.AddRange(call.Arguments);
         }
 
-        using var message = new HttpRequestMessage(request.Method, _endpoint.CommandUri(request.Command, query));
-        message.Headers.Authorization = _endpoint.AuthorizationFor(request.ActAs);
+        using var message = new HttpRequestMessage(call.Method, _endpoint.CommandUri(call.Command, query));
+        message.Headers.Authorization = _endpoint.AuthorizationFor(call.ActAs);
         message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(JsonMediaType));
-        if (request.Method == HttpMethod.Post)
+        if (call.Method == HttpMethod.Post)
         {
-            message.Content = new FormUrlEncodedContent(request.Arguments);
+            message.Content = new FormUrlEncodedContent(call.Arguments);
         }
 
         using var response = await _http.SendAsync(message, ct);
         var status = (int)response.StatusCode;
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            _logger.LogWarning("DirectAdmin {Command} was not allowed (HTTP {Status}).", request.Command, status);
+            _logger.LogWarning("DirectAdmin {Command} was not allowed (HTTP {Status}).", call.Command, status);
             return DirectAdminResult<DirectAdminReplyWire>.Refuse(PanelRefusalReason.AccessDenied);
         }
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new DirectAdminApiException(request.Command, status, "unexpected status");
+            throw new DirectAdminApiException(call.Command, status, "unexpected status");
         }
 
         var body = await response.Content.ReadAsStringAsync(ct);
-        return DirectAdminResult<DirectAdminReplyWire>.Ok(DirectAdminReplyReader.Read(request.Command, status, body));
+        return DirectAdminResult<DirectAdminReplyWire>.Ok(DirectAdminReplyReader.Read(call.Command, status, body));
     }
 }
