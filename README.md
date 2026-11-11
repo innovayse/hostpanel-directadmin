@@ -93,3 +93,11 @@ dotnet test --no-build
 The marketplace pictures in `screenshots/` are rendered from the SVG sources in `design/`.
 
 Read `rules/` before changing anything. Releases are described in `rules/plugin.md`.
+
+## Brand assets
+
+The DirectAdmin name and logo belong to their owner and are used here only to identify the integration. The plugin icon, the
+cover and the screenshots show the logo as the DirectAdmin website serves it (https://www.directadmin.com/, the logo in the
+page header), with its shapes and colours unchanged; the icon is the mark alone, with only a role and a title added. The logo
+is always placed on the dark ground it is made for, with clear space of at least half its height around it. The unmodified
+logo file is kept in `design/directadmin-logo.svg`.
