@@ -19,7 +19,7 @@ public sealed class DirectAdminReplyReaderTests
         Assert.Null(reply.Field("skip"));
     }
 
-    /// <summary>An error member other than zero, as a string or a number, is a failure that keeps the panel's sentences for classifying.</summary>
+    /// <summary>An error member other than zero, as a string or a number, is a failure that keeps the panel sentences.</summary>
     /// <param name="json">The answer.</param>
     [Theory]
     [InlineData("""{"error":"1","text":"Short","details":"Long"}""")]
@@ -29,8 +29,8 @@ public sealed class DirectAdminReplyReaderTests
         var reply = DirectAdminReplyReader.Read("CMD", 200, json);
 
         Assert.True(reply.Failed);
-        Assert.Contains("Short", reply.PanelText);
-        Assert.Contains("Long", reply.PanelText);
+        Assert.Equal("Short", reply.Text);
+        Assert.Equal("Long", reply.Details);
     }
 
     /// <summary>An error of zero, as a string or a number, is no failure.</summary>

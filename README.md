@@ -33,7 +33,9 @@ Every command is sent with `json=yes`. Reads are GET, changes are POST with a fo
 All calls go through the host's `IPanelTransport`; the plugin never creates its own `HttpClient`.
 
 Whether an account exists is decided by `CMD_API_SHOW_USERS`, the accounts the signed in user owns, not by reading a sentence
-of the panel. The panel's sentences are only used to pick a `PanelRefusalReason` (`DirectAdminRefusals`), and are never
+of the panel: DirectAdmin gives the same generic error for a missing account and for one the user does not own, so reading one
+account could not tell them apart. The panel's sentences are only used to pick a `PanelRefusalReason` (`DirectAdminRefusals`: the
+short sentence first, the long one only if the short one matches nothing, with the values the caller sent removed), and are never
 returned or logged.
 
 ## Credentials

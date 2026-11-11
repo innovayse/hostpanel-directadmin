@@ -53,7 +53,7 @@ public sealed class DirectAdminApiClientTests
             CancellationToken.None);
 
         var request = Assert.Single(_panel.Requests);
-        Assert.True(created.IsAccepted);
+        Assert.Null(created.Refusal);
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal("CMD_API_ACCOUNT_USER", request.Command);
         Assert.Equal(new[] { "json" }, request.Query.Keys);
@@ -93,7 +93,7 @@ public sealed class DirectAdminApiClientTests
 
         var failure = await Assert.ThrowsAsync<DirectAdminApiException>(() => Client().ListUsersAsync(CancellationToken.None));
 
-        Assert.Equal(500, failure.HttpStatus);
+        Assert.Contains("HTTP 500", failure.Message);
         Assert.DoesNotContain("db-password-5521", failure.Message);
         Assert.DoesNotContain(FakeDirectAdminPanel.ResellerSecret, failure.Message);
     }

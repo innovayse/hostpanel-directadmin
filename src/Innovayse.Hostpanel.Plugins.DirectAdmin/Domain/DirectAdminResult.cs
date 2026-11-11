@@ -6,9 +6,6 @@ namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Domain;
 /// <param name="Refusal">Why the panel refused, or <see langword="null"/> when it accepted the command.</param>
 public sealed record DirectAdminResult(PanelRefusalReason? Refusal)
 {
-    /// <summary>Gets a value telling whether the panel accepted the command.</summary>
-    public bool IsAccepted => Refusal is null;
-
     /// <summary>Builds the answer for an accepted command.</summary>
     /// <returns>A result without a refusal.</returns>
     public static DirectAdminResult Accept()

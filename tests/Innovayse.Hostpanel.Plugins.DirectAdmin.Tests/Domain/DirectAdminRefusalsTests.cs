@@ -19,17 +19,34 @@ public sealed class DirectAdminRefusalsTests
     [InlineData("Something odd happened", PanelRefusalReason.Other)]
     public void Classify_Sentence_ReturnsReason(string text, PanelRefusalReason expected)
     {
-        Assert.Equal(expected, DirectAdminRefusals.Classify(text));
+        Assert.Equal(expected, DirectAdminRefusals.Classify(text, null, []));
     }
 
     /// <summary>When a sentence fits two reasons the earlier rule wins, so a denied access is never read as a bad password.</summary>
     [Fact]
     public void Classify_TwoReasonsFit_TheEarlierRuleWins()
     {
-        Assert.Equal(PanelRefusalReason.AccessDenied, DirectAdminRefusals.Classify("Password change is not allowed"));
+        Assert.Equal(PanelRefusalReason.AccessDenied, DirectAdminRefusals.Classify("Password change is not allowed", null, []));
     }
 
-    /// <summary>A missing or blank sentence is <see cref="PanelRefusalReason.Other"/>.</summary>
+    /// <summary>The short sentence decides, and the long one is read only when the short one matches nothing.</summary>
+    [Fact]
+    public void Classify_ShortSentenceMatches_TheLongOneIsNotRead()
+    {
+        Assert.Equal(PanelRefusalReason.PasswordRejected, DirectAdminRefusals.Classify("The password is bad", "The limit was reached", []));
+        Assert.Equal(PanelRefusalReason.LimitReached, DirectAdminRefusals.Classify("Unable to create user", "The limit was reached", []));
+    }
+
+    /// <summary>A word inside a value the caller sent is not read as a marker: a domain called limit-hosting.test is not a limit.</summary>
+    [Fact]
+    public void Classify_MarkerInsideACallerValue_IsIgnored()
+    {
+        var reason = DirectAdminRefusals.Classify("Unable to create user", "Domain limit-hosting.test is not valid", ["limit-hosting.test"]);
+
+        Assert.Equal(PanelRefusalReason.DomainInvalid, reason);
+    }
+
+    /// <summary>Empty caller values are skipped, and a missing sentence is <see cref="PanelRefusalReason.Other"/>.</summary>
     /// <param name="text">The sentence.</param>
     [Theory]
     [InlineData(null)]
@@ -37,6 +54,6 @@ public sealed class DirectAdminRefusalsTests
     [InlineData("   ")]
     public void Classify_NoSentence_ReturnsOther(string? text)
     {
-        Assert.Equal(PanelRefusalReason.Other, DirectAdminRefusals.Classify(text));
+        Assert.Equal(PanelRefusalReason.Other, DirectAdminRefusals.Classify(text, text, [string.Empty]));
     }
 }

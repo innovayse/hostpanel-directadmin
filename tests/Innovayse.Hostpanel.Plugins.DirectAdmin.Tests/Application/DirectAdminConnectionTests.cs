@@ -94,4 +94,26 @@ public sealed class DirectAdminConnectionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => Harness.Provider.TestConnectionAsync(new PanelTestConnectionContext(ProviderHarness.Server()), source.Token));
     }
+
+    /// <summary>A listing refused for lack of permission is an authentication failure.</summary>
+    [Fact]
+    public async Task TestConnectionAsync_ListingNotPermitted_IsAuthenticationFailed()
+    {
+        Harness.Panel.RefuseListWith = "You do not have permission to list users";
+
+        var result = await Harness.Provider.TestConnectionAsync(new PanelTestConnectionContext(ProviderHarness.Server()), CancellationToken.None);
+
+        Assert.Equal(PanelConnectionOutcome.AuthenticationFailed, result.Outcome);
+    }
+
+    /// <summary>A listing refused for any other reason is not a DirectAdmin answer the plugin understands, so the panel counts as unreachable.</summary>
+    [Fact]
+    public async Task TestConnectionAsync_ListingRefusedForAnotherReason_IsUnreachable()
+    {
+        Harness.Panel.RefuseListWith = "The server is busy";
+
+        var result = await Harness.Provider.TestConnectionAsync(new PanelTestConnectionContext(ProviderHarness.Server()), CancellationToken.None);
+
+        Assert.Equal(PanelConnectionOutcome.Unreachable, result.Outcome);
+    }
 }

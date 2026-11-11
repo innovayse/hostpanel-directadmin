@@ -3,8 +3,8 @@ using Hostpanel.Sdk.Plugins.Enums;
 namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Domain;
 
 /// <summary>
-/// Turns the sentence DirectAdmin gives for a refused command into a <see cref="PanelRefusalReason"/>. The sentence is
-/// read here and nowhere else, and is never passed on: the host shows its own text for the reason.
+/// Turns the sentences DirectAdmin gives for a refused command into a <see cref="PanelRefusalReason"/>. The sentences are
+/// read here and nowhere else, and are never passed on: the host shows its own text for the reason.
 /// </summary>
 public static class DirectAdminRefusals
 {
@@ -22,27 +22,52 @@ public static class DirectAdminRefusals
         (PanelRefusalReason.DomainInvalid, new[] { "domain" }),
     ];
 
-    /// <summary>Picks the reason that fits a panel sentence best.</summary>
-    /// <param name="panelText">The panel's own text for the refusal, possibly with its details appended; may be <see langword="null"/>.</param>
-    /// <returns>The first reason whose words occur in the text, ignoring case, or <see cref="PanelRefusalReason.Other"/>.</returns>
-    public static PanelRefusalReason Classify(string? panelText)
+    /// <summary>
+    /// Picks the reason that fits the panel's sentences best. The short sentence decides; the long one, which carries the
+    /// specifics, is read only when the short one matches nothing. The values the caller sent are removed from both first,
+    /// because a domain or a package name can contain a word that means something else (<c>limit-hosting.test</c>).
+    /// </summary>
+    /// <param name="text">The panel's short sentence, or <see langword="null"/>.</param>
+    /// <param name="details">The panel's long sentence, or <see langword="null"/>.</param>
+    /// <param name="callerInputs">The values the caller sent in the command (user name, domain, package, e-mail address, password); empty values are ignored.</param>
+    /// <returns>The first reason whose words occur in the short sentence, else in the long one, ignoring case, or <see cref="PanelRefusalReason.Other"/>.</returns>
+    public static PanelRefusalReason Classify(string? text, string? details, IEnumerable<string> callerInputs)
     {
-        if (string.IsNullOrWhiteSpace(panelText))
+        var inputs = callerInputs.Where(value => !string.IsNullOrEmpty(value)).ToList();
+        return Match(Mask(text, inputs)) ?? Match(Mask(details, inputs)) ?? PanelRefusalReason.Other;
+    }
+
+    /// <summary>Removes the caller's own values from a sentence.</summary>
+    /// <param name="sentence">The panel's sentence, or <see langword="null"/>.</param>
+    /// <param name="inputs">The non-empty values to remove.</param>
+    /// <returns>The sentence with every occurrence of every value replaced by a space, or an empty text.</returns>
+    private static string Mask(string? sentence, IReadOnlyList<string> inputs)
+    {
+        var masked = sentence ?? string.Empty;
+        foreach (var input in inputs)
         {
-            return PanelRefusalReason.Other;
+            masked = masked.Replace(input, " ", StringComparison.OrdinalIgnoreCase);
         }
 
+        return masked;
+    }
+
+    /// <summary>Finds the first reason whose words occur in a sentence.</summary>
+    /// <param name="sentence">The masked sentence.</param>
+    /// <returns>The reason, or <see langword="null"/> when no rule matches.</returns>
+    private static PanelRefusalReason? Match(string sentence)
+    {
         foreach (var (reason, markers) in Rules)
         {
             foreach (var marker in markers)
             {
-                if (panelText.Contains(marker, StringComparison.OrdinalIgnoreCase))
+                if (sentence.Contains(marker, StringComparison.OrdinalIgnoreCase))
                 {
                     return reason;
                 }
             }
         }
 
-        return PanelRefusalReason.Other;
+        return null;
     }
 }

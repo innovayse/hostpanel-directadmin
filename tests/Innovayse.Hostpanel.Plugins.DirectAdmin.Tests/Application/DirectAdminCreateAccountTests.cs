@@ -140,4 +140,26 @@ public sealed class DirectAdminCreateAccountTests
 
         await Assert.ThrowsAsync<DirectAdminApiException>(() => Harness.Provider.CreateAccountAsync(ProviderHarness.Create(), CancellationToken.None));
     }
+
+    /// <summary>A domain DirectAdmin cannot host is refused without a request.</summary>
+    [Fact]
+    public async Task CreateAccountAsync_InvalidDomain_IsRefusedWithoutAskingThePanel()
+    {
+        var result = await Harness.Provider.CreateAccountAsync(ProviderHarness.Create(domain: "not a domain"), CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Refused, result.Outcome);
+        Assert.Equal(PanelRefusalReason.DomainInvalid, result.Reason);
+        Assert.Empty(Harness.Panel.Requests);
+    }
+
+    /// <summary>A marker word inside the caller's own domain does not change the reason the panel gave.</summary>
+    [Fact]
+    public async Task CreateAccountAsync_MarkerWordInTheDomain_DoesNotChangeTheReason()
+    {
+        Harness.Panel.RefuseCreateWith = "Domain limit-hosting.test is not valid";
+
+        var result = await Harness.Provider.CreateAccountAsync(ProviderHarness.Create(domain: "limit-hosting.test"), CancellationToken.None);
+
+        Assert.Equal(PanelRefusalReason.DomainInvalid, result.Reason);
+    }
 }

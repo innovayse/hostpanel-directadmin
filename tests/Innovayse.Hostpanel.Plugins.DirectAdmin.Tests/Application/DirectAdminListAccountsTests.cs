@@ -68,4 +68,32 @@ public sealed class DirectAdminListAccountsTests
         Assert.Equal(PanelOperationOutcome.Refused, page.Outcome);
         Assert.Equal(PanelRefusalReason.AccessDenied, page.Reason);
     }
+
+    /// <summary>An account removed between the listing and the read of its configuration is left out, not a failure of the listing.</summary>
+    [Fact]
+    public async Task ListAccountsAsync_AccountVanishesDuringTheRead_IsSkipped()
+    {
+        Harness.Panel.AddAccount("user001");
+        Harness.Panel.AddAccount("user002");
+        Harness.Panel.AddAccount("user003");
+        Harness.Panel.VanishWhenRead.Add("user002");
+
+        var page = await Harness.Provider.ListAccountsAsync(new PanelListAccountsContext(ProviderHarness.Server(), null), CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Succeeded, page.Outcome);
+        Assert.Equal(new[] { "user001", "user003" }, page.Accounts.Select(account => account.ProvisioningRef).ToArray());
+    }
+
+    /// <summary>An account that is still listed but cannot be read refuses the page.</summary>
+    [Fact]
+    public async Task ListAccountsAsync_ListedAccountCannotBeRead_IsRefused()
+    {
+        Harness.Panel.AddAccount("user001");
+        Harness.Panel.BrokenConfig.Add("user001");
+
+        var page = await Harness.Provider.ListAccountsAsync(new PanelListAccountsContext(ProviderHarness.Server(), null), CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Refused, page.Outcome);
+        Assert.Equal(PanelRefusalReason.Other, page.Reason);
+    }
 }

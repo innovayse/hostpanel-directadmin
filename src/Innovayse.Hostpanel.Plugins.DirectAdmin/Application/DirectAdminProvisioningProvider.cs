@@ -75,6 +75,11 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             return PanelCreateResult.Refused(PanelRefusalReason.UsernameInvalid);
         }
 
+        if (!DirectAdminDomains.IsValid(context.DomainName))
+        {
+            return PanelCreateResult.Refused(PanelRefusalReason.DomainInvalid);
+        }
+
         var api = ApiFor(context.Server);
         if (api is null)
         {
@@ -87,7 +92,7 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             return PanelCreateResult.Refused(listing);
         }
 
-        if (IsListed(users.Value, username))
+        if (users.Value.Contains(username, StringComparer.Ordinal))
         {
             return await ExistingAccountAsync(api, username, ct);
         }
@@ -115,7 +120,7 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
         // The answer of an earlier attempt may have been lost, or a concurrent attempt may have won: a refusal is only
         // final when the account is still not there.
         var after = await api.ListUsersAsync(ct);
-        if (after.Refusal is null && IsListed(after.Value, username))
+        if (after.Refusal is null && after.Value.Contains(username, StringComparer.Ordinal))
         {
             return await ExistingAccountAsync(api, username, ct);
         }
@@ -181,17 +186,8 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             PanelActionResult.NotFound(),
             async (api, username) =>
             {
-                var packages = await api.ListPackagesAsync(ct);
-                if (packages.Refusal is { } listing)
-                {
-                    return PanelActionResult.Refused(listing);
-                }
-
-                if (!packages.Value.Contains(context.Package.Name, StringComparer.Ordinal))
-                {
-                    return PanelActionResult.Refused(PanelRefusalReason.PackageUnknown);
-                }
-
+                // The account is read first: a repeat after success must answer AlreadyApplied even when the package
+                // has since left the reseller's list.
                 var current = await api.GetUserAsync(username, ct);
                 if (current.Refusal is { } reading)
                 {
@@ -201,6 +197,17 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
                 if (string.Equals(current.Value.PackageName, context.Package.Name, StringComparison.Ordinal))
                 {
                     return PanelActionResult.AlreadyDone();
+                }
+
+                var packages = await api.ListPackagesAsync(ct);
+                if (packages.Refusal is { } listing)
+                {
+                    return PanelActionResult.Refused(listing);
+                }
+
+                if (!packages.Value.Contains(context.Package.Name, StringComparer.Ordinal))
+                {
+                    return PanelActionResult.Refused(PanelRefusalReason.PackageUnknown);
                 }
 
                 return ToActionResult(await api.ChangePackageAsync(username, context.Package.Name, ct));
@@ -285,9 +292,15 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             }
 
             var users = await api.ListUsersAsync(ct);
-            return users.Refusal is null
-                ? PanelConnectionTestResult.Connected(null, users.Value.Count)
-                : PanelConnectionTestResult.Failed(PanelConnectionOutcome.AuthenticationFailed);
+            if (users.Refusal is not { } refusal)
+            {
+                return PanelConnectionTestResult.Connected(null, users.Value.Count);
+            }
+
+            // Credentials the panel will not let list accounts are an authentication failure; any other refusal means
+            // the panel did not answer as a DirectAdmin API does.
+            return PanelConnectionTestResult.Failed(
+                refusal == PanelRefusalReason.AccessDenied ? PanelConnectionOutcome.AuthenticationFailed : PanelConnectionOutcome.Unreachable);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -328,6 +341,13 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             var user = await api.GetUserAsync(username, ct);
             if (user.Refusal is { } reading)
             {
+                // An account removed since the listing is not a failure of the listing; it is simply no longer there.
+                var (presence, _) = await PresenceAsync(api, username, ct);
+                if (presence == DirectAdminAccountPresence.Absent)
+                {
+                    continue;
+                }
+
                 return PanelAccountListResult.Refused(reading);
             }
 
@@ -337,15 +357,6 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
 
         var next = window.Count > AccountsPerPage ? page[^1] : null;
         return PanelAccountListResult.Page(accounts, next);
-    }
-
-    /// <summary>Tells whether a user name is among the names the panel listed.</summary>
-    /// <param name="users">The names the panel listed.</param>
-    /// <param name="username">The user name to look for.</param>
-    /// <returns><see langword="true"/> when the panel holds the account; names are compared exactly.</returns>
-    private static bool IsListed(IReadOnlyList<string> users, string username)
-    {
-        return users.Contains(username, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -389,7 +400,12 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
         return PanelCreateResult.AlreadyExists(username, domain, api.ControlPanelUrl);
     }
 
-    /// <summary>Finds out whether the panel holds the account of a reference.</summary>
+    /// <summary>
+    /// Finds out whether the panel holds the account of a reference. It reads the list of users instead of asking for the
+    /// one account, because DirectAdmin answers the same generic error for an account that does not exist and for one the
+    /// signed in user does not own, so a single read could not tell a missing account from a refusal without reading the
+    /// panel's sentence. The list is the accounts the user owns.
+    /// </summary>
     /// <param name="api">The client of the server.</param>
     /// <param name="username">The reference, or <see langword="null"/> when the host has none (then there is no account).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -410,7 +426,7 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             return (DirectAdminAccountPresence.Refused, refusal);
         }
 
-        return IsListed(users.Value, username)
+        return users.Value.Contains(username, StringComparer.Ordinal)
             ? (DirectAdminAccountPresence.Present, null)
             : (DirectAdminAccountPresence.Absent, null);
     }
@@ -482,7 +498,17 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
                     return PanelActionResult.AlreadyDone();
                 }
 
-                return ToActionResult(await api.SetSuspendedAsync(username, suspended, ct));
+                var changed = await api.SetSuspendedAsync(username, suspended, ct);
+                if (changed.Refusal is null)
+                {
+                    return PanelActionResult.Done();
+                }
+
+                // The answer may have been an error although the panel did it: read the state again before refusing.
+                var after = await api.GetUserAsync(username, ct);
+                return after.Refusal is null && after.Value.Suspended == suspended
+                    ? PanelActionResult.AlreadyDone()
+                    : ToActionResult(changed);
             },
             ct);
     }

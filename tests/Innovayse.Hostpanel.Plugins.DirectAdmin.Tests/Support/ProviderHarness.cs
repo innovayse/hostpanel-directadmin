@@ -70,15 +70,16 @@ internal sealed class ProviderHarness
     /// <param name="username">The user name the host chose.</param>
     /// <param name="package">The package name.</param>
     /// <param name="email">The client's e-mail address, or <see langword="null"/> when the host has none.</param>
+    /// <param name="domain">The primary domain of the account.</param>
     /// <returns>The context.</returns>
-    public static PanelCreateAccountContext Create(string username = "acme01", string package = "starter", string? email = "owner@example.test")
+    public static PanelCreateAccountContext Create(string username = "acme01", string package = "starter", string? email = "owner@example.test", string domain = "example.test")
     {
         return new PanelCreateAccountContext(
             Server(),
             Service(null),
             new PanelClientRef("client-1", email, "Sample Client"),
             new PanelPackage(package),
-            "example.test",
+            domain,
             username,
             SamplePassword);
     }

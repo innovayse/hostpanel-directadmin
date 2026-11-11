@@ -16,9 +16,6 @@ internal sealed record DirectAdminReplyWire(
     IReadOnlyDictionary<string, string> Fields,
     IReadOnlyList<string> List)
 {
-    /// <summary>Gets the sentence the panel gave for a refusal, the short and the long one together, for classifying only.</summary>
-    public string PanelText => $"{Text} {Details}";
-
     /// <summary>Reads one scalar member.</summary>
     /// <param name="name">The member name.</param>
     /// <returns>The value as text, or <see langword="null"/> when the answer has no such member.</returns>

@@ -14,13 +14,5 @@ public sealed class DirectAdminApiException : Exception
     public DirectAdminApiException(string command, int httpStatus, string problem)
         : base($"DirectAdmin {command} failed with HTTP {httpStatus}: {problem}.")
     {
-        Command = command;
-        HttpStatus = httpStatus;
     }
-
-    /// <summary>Gets the panel command that was called.</summary>
-    public string Command { get; }
-
-    /// <summary>Gets the HTTP status the panel answered.</summary>
-    public int HttpStatus { get; }
 }

@@ -25,6 +25,8 @@ public sealed class DirectAdminSsoAndUsageTests
         var key = Harness.Panel.Requests.Single(request => request.Command == "CMD_API_LOGIN_KEYS");
         Assert.StartsWith(FakeDirectAdminPanel.ResellerName + "|acme01:", key.Credentials, StringComparison.Ordinal);
         Assert.DoesNotContain(FakeDirectAdminPanel.OneTimeKey, result.ToString(), StringComparison.Ordinal);
+        Assert.Equal("one_time_url", key.Form["type"]);
+        Assert.Equal("5m", key.Form["expiry"]);
     }
 
     /// <summary>Every call asks the panel for a new link.</summary>

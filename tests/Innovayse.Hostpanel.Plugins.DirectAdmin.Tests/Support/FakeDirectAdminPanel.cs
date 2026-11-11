@@ -49,6 +49,18 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
     /// <summary>Gets or sets a value that makes the delete command answer an error without deleting anything.</summary>
     public bool RefuseDelete { get; set; }
 
+    /// <summary>Gets or sets a value that makes a suspend, unsuspend or delete apply and then answer an error, the way a lost answer looks.</summary>
+    public bool SelectAppliesButFails { get; set; }
+
+    /// <summary>Gets or sets the sentence the user listing is refused with; <see langword="null"/> lets it through.</summary>
+    public string? RefuseListWith { get; set; }
+
+    /// <summary>Gets the user names whose configuration read removes the account and fails, as when it is deleted between a listing and the read.</summary>
+    public HashSet<string> VanishWhenRead { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the user names whose configuration read fails while the account stays.</summary>
+    public HashSet<string> BrokenConfig { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Adds an account.</summary>
     /// <param name="username">The user name.</param>
     /// <param name="domain">The primary domain.</param>
@@ -126,6 +138,11 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
             case "CMD_API_LOGIN_TEST":
                 return Ok(("text", "Login OK"));
             case "CMD_API_SHOW_USERS":
+                if (RefuseListWith is not null)
+                {
+                    return Failed("Unable to list users", RefuseListWith);
+                }
+
                 return Json(new Dictionary<string, object> { ["list"] = _accounts.Keys.ToArray() });
             case "CMD_API_PACKAGES_USER":
                 return Json(new Dictionary<string, object> { ["list"] = Packages.ToArray() });
@@ -156,6 +173,17 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
         if (!_accounts.TryGetValue(username, out var account))
         {
             return Failed("Unable to show user", "User does not exist");
+        }
+
+        if (VanishWhenRead.Remove(username))
+        {
+            _accounts.Remove(username);
+            return Failed("Unable to show user", "User does not exist");
+        }
+
+        if (BrokenConfig.Contains(username))
+        {
+            return Failed("Unable to show user", "Internal error");
         }
 
         return Ok(
@@ -224,11 +252,11 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
             }
 
             _accounts.Remove(username);
-            return Ok(("text", "Users deleted"));
+            return SelectAppliesButFails ? Failed("Unable to delete user", "Connection lost") : Ok(("text", "Users deleted"));
         }
 
         account.Suspended = !account.Suspended;
-        return Ok(("text", "Users suspended or unsuspended"));
+        return SelectAppliesButFails ? Failed("Unable to change user", "Connection lost") : Ok(("text", "Users suspended or unsuspended"));
     }
 
     /// <summary>Moves a user to another package.</summary>

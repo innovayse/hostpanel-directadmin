@@ -196,4 +196,56 @@ public sealed class DirectAdminAccountActionTests
 
         Assert.Equal(PanelOperationOutcome.NotFound, result.Outcome);
     }
+
+    /// <summary>A repeat of a package change answers AlreadyApplied even when the package has since left the panel's list.</summary>
+    [Fact]
+    public async Task ChangePackageAsync_PackageLeftTheList_AlreadyOnItIsStillAlreadyApplied()
+    {
+        Harness.Panel.AddAccount("acme01", package: "legacy");
+
+        var result = await Harness.Provider.ChangePackageAsync(
+            new PanelChangePackageContext(ProviderHarness.Server(), ProviderHarness.Service("acme01"), new PanelPackage("legacy")),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.AlreadyApplied, result.Outcome);
+    }
+
+    /// <summary>A suspend the panel applied but answered with an error is found out by reading the state again.</summary>
+    [Fact]
+    public async Task SuspendAccountAsync_AppliedButAnsweredAnError_IsAlreadyApplied()
+    {
+        Harness.Panel.AddAccount("acme01");
+        Harness.Panel.SelectAppliesButFails = true;
+
+        var result = await Harness.Provider.SuspendAccountAsync(Suspend("acme01"), CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.AlreadyApplied, result.Outcome);
+        Assert.True(Harness.Panel.Find("acme01")!.Suspended);
+    }
+
+    /// <summary>An unsuspend the panel applied but answered with an error is found out by reading the state again.</summary>
+    [Fact]
+    public async Task UnsuspendAccountAsync_AppliedButAnsweredAnError_IsAlreadyApplied()
+    {
+        Harness.Panel.AddAccount("acme01", suspended: true);
+        Harness.Panel.SelectAppliesButFails = true;
+
+        var result = await Harness.Provider.UnsuspendAccountAsync(ProviderHarness.Account("acme01"), CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.AlreadyApplied, result.Outcome);
+        Assert.False(Harness.Panel.Find("acme01")!.Suspended);
+    }
+
+    /// <summary>A terminate the panel applied but answered with an error finds the account gone and answers AlreadyApplied.</summary>
+    [Fact]
+    public async Task TerminateAccountAsync_AppliedButAnsweredAnError_IsAlreadyApplied()
+    {
+        Harness.Panel.AddAccount("acme01");
+        Harness.Panel.SelectAppliesButFails = true;
+
+        var result = await Harness.Provider.TerminateAccountAsync(Terminate("acme01"), CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.AlreadyApplied, result.Outcome);
+        Assert.Null(Harness.Panel.Find("acme01"));
+    }
 }
