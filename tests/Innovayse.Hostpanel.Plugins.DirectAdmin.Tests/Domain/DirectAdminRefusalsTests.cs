@@ -46,7 +46,7 @@ public sealed class DirectAdminRefusalsTests
         Assert.Equal(PanelRefusalReason.DomainInvalid, reason);
     }
 
-    /// <summary>Empty caller values are skipped, and a missing sentence is <see cref="PanelRefusalReason.Other"/>.</summary>
+    /// <summary>Caller values shorter than the minimum are skipped, and a missing sentence is <see cref="PanelRefusalReason.Other"/>.</summary>
     /// <param name="text">The sentence.</param>
     [Theory]
     [InlineData(null)]
@@ -55,5 +55,14 @@ public sealed class DirectAdminRefusalsTests
     public void Classify_NoSentence_ReturnsOther(string? text)
     {
         Assert.Equal(PanelRefusalReason.Other, DirectAdminRefusals.Classify(text, text, [string.Empty]));
+    }
+
+    /// <summary>A one character user name does not cut a marker word apart: password stays password.</summary>
+    [Fact]
+    public void Classify_OneCharacterCallerValue_LeavesMarkerWordsWhole()
+    {
+        var reason = DirectAdminRefusals.Classify("Unable to change password", "The password is too weak", ["a", "p"]);
+
+        Assert.Equal(PanelRefusalReason.PasswordRejected, reason);
     }
 }

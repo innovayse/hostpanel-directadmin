@@ -6,7 +6,7 @@ namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure;
 /// <param name="Arguments">The arguments: in the address for a GET, in the form body for a POST.</param>
 /// <param name="CallerInputs">The values among the arguments that come from the caller (user name, domain, package, e-mail address, password), as opposed to fixed protocol words; they are removed from a refusal sentence before it is classified.</param>
 /// <param name="ActAs">The user the request acts as, or <see langword="null"/> for the endpoint's own user.</param>
-internal sealed record DirectAdminRequest(
+internal sealed record DirectAdminCall(
     HttpMethod Method,
     string Command,
     IReadOnlyList<KeyValuePair<string, string>> Arguments,

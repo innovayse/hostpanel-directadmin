@@ -144,13 +144,19 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
     /// <inheritdoc/>
     public async Task<PanelActionResult> TerminateAccountAsync(PanelTerminateContext context, CancellationToken ct)
     {
+        // An account the host never got a reference for does not exist, so there is nothing to remove.
+        if (context.Service.ProvisioningRef is not { } username)
+        {
+            return PanelActionResult.AlreadyDone();
+        }
+
         var api = ApiFor(context.Server);
         if (api is null)
         {
             return PanelActionResult.Refused(PanelRefusalReason.AccessDenied);
         }
 
-        var (presence, denied) = await PresenceAsync(api, context.Service.ProvisioningRef, ct);
+        var (presence, denied) = await PresenceAsync(api, username, ct);
         if (presence == DirectAdminAccountPresence.Refused)
         {
             return PanelActionResult.Refused(denied ?? PanelRefusalReason.Other);
@@ -161,7 +167,6 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             return PanelActionResult.AlreadyDone();
         }
 
-        var username = context.Service.ProvisioningRef ?? string.Empty;
         var deleted = await api.DeleteUserAsync(username, ct);
         if (deleted.Refusal is not { } refusal)
         {

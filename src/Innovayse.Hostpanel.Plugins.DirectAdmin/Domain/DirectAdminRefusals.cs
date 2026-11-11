@@ -9,6 +9,12 @@ namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Domain;
 public static class DirectAdminRefusals
 {
     /// <summary>
+    /// The shortest caller value that is removed from a sentence. A shorter one (a user named <c>a</c>) would cut a marker
+    /// word apart (<c>password</c> becoming <c>p ssword</c>) far more often than it would hide anything.
+    /// </summary>
+    public const int MinMaskedLength = 4;
+
+    /// <summary>
     /// The words that identify each reason, tested in this order, so the more specific cause wins. The words are an
     /// assumption about DirectAdmin's English messages (see the README) and a text matching none is <see cref="PanelRefusalReason.Other"/>.
     /// </summary>
@@ -29,11 +35,11 @@ public static class DirectAdminRefusals
     /// </summary>
     /// <param name="text">The panel's short sentence, or <see langword="null"/>.</param>
     /// <param name="details">The panel's long sentence, or <see langword="null"/>.</param>
-    /// <param name="callerInputs">The values the caller sent in the command (user name, domain, package, e-mail address, password); empty values are ignored.</param>
+    /// <param name="callerInputs">The values the caller sent in the command (user name, domain, package, e-mail address, password); values shorter than <see cref="MinMaskedLength"/> characters are ignored.</param>
     /// <returns>The first reason whose words occur in the short sentence, else in the long one, ignoring case, or <see cref="PanelRefusalReason.Other"/>.</returns>
     public static PanelRefusalReason Classify(string? text, string? details, IEnumerable<string> callerInputs)
     {
-        var inputs = callerInputs.Where(value => !string.IsNullOrEmpty(value)).ToList();
+        var inputs = callerInputs.Where(value => value.Length >= MinMaskedLength).ToList();
         return Match(Mask(text, inputs)) ?? Match(Mask(details, inputs)) ?? PanelRefusalReason.Other;
     }
 

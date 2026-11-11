@@ -72,7 +72,7 @@ public sealed class DirectAdminApiClientTests
 
         var user = await Client().GetUserAsync("acme01", CancellationToken.None);
 
-        Assert.Equal(new DirectAdminUser("acme01", "shop.example.test", "business", true, 524_288_000L, null), user.Value);
+        Assert.Equal(new DirectAdminUser("shop.example.test", "business", true, 524_288_000L, null), user.Value);
     }
 
     /// <summary>A panel that rejects the credentials is a refusal of access, not an exception.</summary>

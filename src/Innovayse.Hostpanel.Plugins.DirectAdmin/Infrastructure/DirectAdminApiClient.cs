@@ -18,8 +18,11 @@ namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure;
 /// </summary>
 internal sealed class DirectAdminApiClient : IDirectAdminApi
 {
-    /// <summary>The number of random bytes behind the secret of a one time sign in key; its name uses half as many.</summary>
+    /// <summary>The number of random bytes behind the secret of a one time sign in key.</summary>
     private const int KeyBytes = 24;
+
+    /// <summary>The number of random bytes behind the name of a one time sign in key.</summary>
+    private const int KeyNameBytes = 12;
 
     /// <summary>The prefix of the name of a one time sign in key, so an administrator can tell the plugin's keys apart.</summary>
     private const string KeyNamePrefix = "hp-sso-";
@@ -53,26 +56,26 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <inheritdoc/>
     public async Task<bool> CheckLoginAsync(CancellationToken ct)
     {
-        var sent = await SendAsync(new DirectAdminRequest(HttpMethod.Get, DirectAdminCommands.LoginTest, [], []), ct);
+        var sent = await SendAsync(new DirectAdminCall(HttpMethod.Get, DirectAdminCommands.LoginTest, [], []), ct);
         return sent.Refusal is null && !sent.Value.Failed;
     }
 
     /// <inheritdoc/>
     public Task<DirectAdminResult<IReadOnlyList<string>>> ListUsersAsync(CancellationToken ct)
     {
-        return QueryAsync(new DirectAdminRequest(HttpMethod.Get, DirectAdminCommands.ShowUsers, [], []), reply => reply.List, ct);
+        return QueryAsync(new DirectAdminCall(HttpMethod.Get, DirectAdminCommands.ShowUsers, [], []), reply => reply.List, ct);
     }
 
     /// <inheritdoc/>
     public Task<DirectAdminResult<IReadOnlyList<string>>> ListPackagesAsync(CancellationToken ct)
     {
-        return QueryAsync(new DirectAdminRequest(HttpMethod.Get, DirectAdminCommands.ShowPackages, [], []), reply => reply.List, ct);
+        return QueryAsync(new DirectAdminCall(HttpMethod.Get, DirectAdminCommands.ShowPackages, [], []), reply => reply.List, ct);
     }
 
     /// <inheritdoc/>
     public Task<DirectAdminResult<DirectAdminUser>> GetUserAsync(string username, CancellationToken ct)
     {
-        var request = new DirectAdminRequest(
+        var request = new DirectAdminCall(
             HttpMethod.Get,
             DirectAdminCommands.ShowUserConfig,
             [Pair(DirectAdminFields.User, username)],
@@ -80,7 +83,6 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
         return QueryAsync(
             request,
             reply => new DirectAdminUser(
-                username,
                 reply.Field(DirectAdminFields.Domain),
                 reply.Field(DirectAdminFields.Package),
                 reply.Field(DirectAdminFields.Suspended) == DirectAdminFields.Yes,
@@ -92,7 +94,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <inheritdoc/>
     public Task<DirectAdminResult<DirectAdminUsage>> GetUsageAsync(string username, CancellationToken ct)
     {
-        var request = new DirectAdminRequest(
+        var request = new DirectAdminCall(
             HttpMethod.Get,
             DirectAdminCommands.ShowUserUsage,
             [Pair(DirectAdminFields.User, username)],
@@ -109,7 +111,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     public Task<DirectAdminResult> CreateUserAsync(DirectAdminNewUser user, CancellationToken ct)
     {
         return CommandAsync(
-            new DirectAdminRequest(
+            new DirectAdminCall(
                 HttpMethod.Post,
                 DirectAdminCommands.AccountUser,
                 [
@@ -132,7 +134,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     public Task<DirectAdminResult> SetSuspendedAsync(string username, bool suspended, CancellationToken ct)
     {
         return CommandAsync(
-            new DirectAdminRequest(
+            new DirectAdminCall(
                 HttpMethod.Post,
                 DirectAdminCommands.SelectUsers,
                 [
@@ -148,7 +150,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     public Task<DirectAdminResult> DeleteUserAsync(string username, CancellationToken ct)
     {
         return CommandAsync(
-            new DirectAdminRequest(
+            new DirectAdminCall(
                 HttpMethod.Post,
                 DirectAdminCommands.SelectUsers,
                 [
@@ -164,7 +166,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     public Task<DirectAdminResult> ChangePackageAsync(string username, string packageName, CancellationToken ct)
     {
         return CommandAsync(
-            new DirectAdminRequest(
+            new DirectAdminCall(
                 HttpMethod.Post,
                 DirectAdminCommands.ModifyUser,
                 [
@@ -180,7 +182,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     public Task<DirectAdminResult> ChangePasswordAsync(string username, string password, CancellationToken ct)
     {
         return CommandAsync(
-            new DirectAdminRequest(
+            new DirectAdminCall(
                 HttpMethod.Post,
                 DirectAdminCommands.UserPassword,
                 [
@@ -198,8 +200,8 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     {
         // The key is created as the account itself (reseller|user), so the address signs in to that account only.
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyBytes)).ToLowerInvariant();
-        var name = KeyNamePrefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyBytes / 2)).ToLowerInvariant();
-        var request = new DirectAdminRequest(
+        var name = KeyNamePrefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyNameBytes)).ToLowerInvariant();
+        var request = new DirectAdminCall(
             HttpMethod.Post,
             DirectAdminCommands.LoginKeys,
             [
@@ -246,7 +248,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <param name="request">The command.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Accepted, or the reason the panel refused.</returns>
-    private async Task<DirectAdminResult> CommandAsync(DirectAdminRequest request, CancellationToken ct)
+    private async Task<DirectAdminResult> CommandAsync(DirectAdminCall request, CancellationToken ct)
     {
         var sent = await SendAsync(request, ct);
         if (sent.Refusal is { } denied)
@@ -263,7 +265,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <param name="read">Reads the value from an answer that carries no error.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The value, or the reason the panel refused.</returns>
-    private async Task<DirectAdminResult<T>> QueryAsync<T>(DirectAdminRequest request, Func<DirectAdminReplyWire, T> read, CancellationToken ct)
+    private async Task<DirectAdminResult<T>> QueryAsync<T>(DirectAdminCall request, Func<DirectAdminReplyWire, T> read, CancellationToken ct)
         where T : class
     {
         var sent = await SendAsync(request, ct);
@@ -279,7 +281,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <param name="reply">The answer.</param>
     /// <param name="request">The command it answers, whose caller values are removed from the sentences first.</param>
     /// <returns>The reason.</returns>
-    private static PanelRefusalReason Classify(DirectAdminReplyWire reply, DirectAdminRequest request)
+    private static PanelRefusalReason Classify(DirectAdminReplyWire reply, DirectAdminCall request)
     {
         return DirectAdminRefusals.Classify(reply.Text, reply.Details, request.CallerInputs);
     }
@@ -289,7 +291,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The flattened answer, or an access refusal when the panel rejected the credentials (HTTP 401 or 403).</returns>
     /// <exception cref="DirectAdminApiException">The panel answered a server error, or something that is not its JSON.</exception>
-    private async Task<DirectAdminResult<DirectAdminReplyWire>> SendAsync(DirectAdminRequest request, CancellationToken ct)
+    private async Task<DirectAdminResult<DirectAdminReplyWire>> SendAsync(DirectAdminCall request, CancellationToken ct)
     {
         var query = new List<KeyValuePair<string, string>> { Pair(DirectAdminFields.Json, DirectAdminFields.Yes) };
         if (request.Method == HttpMethod.Get)
@@ -307,7 +309,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
 
         using var response = await _http.SendAsync(message, ct);
         var status = (int)response.StatusCode;
-        if (status is 401 or 403)
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             _logger.LogWarning("DirectAdmin {Command} was not allowed (HTTP {Status}).", request.Command, status);
             return DirectAdminResult<DirectAdminReplyWire>.Refuse(PanelRefusalReason.AccessDenied);
