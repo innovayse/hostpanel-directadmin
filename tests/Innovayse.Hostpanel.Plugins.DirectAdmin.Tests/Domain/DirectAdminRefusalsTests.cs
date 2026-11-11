@@ -1,0 +1,42 @@
+using Hostpanel.Sdk.Plugins.Enums;
+using Innovayse.Hostpanel.Plugins.DirectAdmin.Domain;
+
+namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Tests.Domain;
+
+/// <summary>The classification of DirectAdmin's refusal sentences.</summary>
+public sealed class DirectAdminRefusalsTests
+{
+    /// <summary>Each family of sentences maps to its reason, whatever the case.</summary>
+    /// <param name="text">The panel's sentence.</param>
+    /// <param name="expected">The reason.</param>
+    [Theory]
+    [InlineData("You do not have permission to do that", PanelRefusalReason.AccessDenied)]
+    [InlineData("The reseller limit was reached", PanelRefusalReason.LimitReached)]
+    [InlineData("The PASSWORD is too weak", PanelRefusalReason.PasswordRejected)]
+    [InlineData("Package does not exist", PanelRefusalReason.PackageUnknown)]
+    [InlineData("Username is invalid", PanelRefusalReason.UsernameInvalid)]
+    [InlineData("Domain already exists", PanelRefusalReason.DomainInvalid)]
+    [InlineData("Something odd happened", PanelRefusalReason.Other)]
+    public void Classify_Sentence_ReturnsReason(string text, PanelRefusalReason expected)
+    {
+        Assert.Equal(expected, DirectAdminRefusals.Classify(text));
+    }
+
+    /// <summary>When a sentence fits two reasons the earlier rule wins, so a denied access is never read as a bad password.</summary>
+    [Fact]
+    public void Classify_TwoReasonsFit_TheEarlierRuleWins()
+    {
+        Assert.Equal(PanelRefusalReason.AccessDenied, DirectAdminRefusals.Classify("Password change is not allowed"));
+    }
+
+    /// <summary>A missing or blank sentence is <see cref="PanelRefusalReason.Other"/>.</summary>
+    /// <param name="text">The sentence.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Classify_NoSentence_ReturnsOther(string? text)
+    {
+        Assert.Equal(PanelRefusalReason.Other, DirectAdminRefusals.Classify(text));
+    }
+}

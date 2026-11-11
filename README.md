@@ -1,3 +1,93 @@
 # Hostpanel DirectAdmin plugin
 
-A provisioning plugin for Hostpanel that runs hosting accounts on a DirectAdmin server. Owned and published by Innovayse.
+[Hostpanel](https://github.com/innovayse/hostpanel) |
+[Documentation](https://hostpanel.innovayse.com/docs/)
+
+A provisioning plugin for [Hostpanel](https://github.com/innovayse/hostpanel) that runs hosting accounts on a DirectAdmin
+server. It is owned and published by Innovayse. It is an external plugin: a separate .NET class library that references only
+the published `Hostpanel.Sdk` package and implements `IProvisioningPanelPlugin`.
+
+- Plugin id: `directadmin`, type `Provisioning`, capability `provisioningPanel`, server module `directadmin`, manifest version 2.
+- SDK: `Hostpanel.Sdk` **3.5.0** from nuget.org, pinned in `Directory.Packages.props`.
+- Target: `net8.0`.
+- License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
+
+## What it does
+
+One plugin instance serves every DirectAdmin server. The host sends the server with each call, and the plugin keeps no state.
+The provisioning reference of an account is its DirectAdmin user name, which the host chooses before the first create.
+
+| Host operation | DirectAdmin command | Notes |
+|---|---|---|
+| Create account | `CMD_API_ACCOUNT_USER` | The user name is checked first (lower case letters and digits, starting with a letter, 16 at most). A user name the panel already holds is answered `AlreadyApplied` with its domain. The package must be in `CMD_API_PACKAGES_USER`. The panel picks the IP address (`ip=assign`) and sends no mail (`notify=no`). A client without an e-mail address gets `user@domain`. If the create answers an error but the account exists afterwards, the answer is `AlreadyApplied`. |
+| Suspend, unsuspend | `CMD_API_SELECT_USERS` | The command toggles, so the plugin reads the account's `suspended` flag first and sends the command only when the state differs. |
+| Terminate | `CMD_API_SELECT_USERS` with `delete=yes` | An account that is gone is `AlreadyApplied`. A refused delete of an account that is still there is `Refused`. |
+| Change package | `CMD_API_MODIFY_USER` | The package must be in `CMD_API_PACKAGES_USER`; an account already on it is `AlreadyApplied`. |
+| Change password | `CMD_API_USER_PASSWD` | |
+| Single sign on | `CMD_API_LOGIN_KEYS`, type `one_time_url` | Created as `reseller\|user`, valid five minutes, usable once. The returned address is a secret and is never logged. |
+| Usage | `CMD_API_SHOW_USER_CONFIG`, `CMD_API_SHOW_USER_USAGE` | Disk and traffic, used and limit, in bytes (DirectAdmin reports megabytes). `unlimited` is no limit. |
+| Test connection | `CMD_API_LOGIN_TEST`, `CMD_API_SHOW_USERS` | Never throws for a panel that cannot be reached. The version is not reported. |
+| List accounts | `CMD_API_SHOW_USERS`, `CMD_API_SHOW_USER_CONFIG` | Pages of 50 in user name order; the cursor is the last user name of the page. |
+
+Every command is sent with `json=yes`. Reads are GET, changes are POST with a form body, so no password is ever in an address.
+All calls go through the host's `IPanelTransport`; the plugin never creates its own `HttpClient`.
+
+Whether an account exists is decided by `CMD_API_SHOW_USERS`, the accounts the signed in user owns, not by reading a sentence
+of the panel. The panel's sentences are only used to pick a `PanelRefusalReason` (`DirectAdminRefusals`), and are never
+returned or logged.
+
+## Credentials
+
+The host server record supplies the DirectAdmin user in its user name and the secret in its **API token**. The secret is a
+login key (recommended) or the password of that user, both go in the same basic authentication header. Use an administrator
+or a reseller that owns the accounts. Leave the port empty for 2222. DirectAdmin is reached over HTTPS when the server's SSL
+setting is on.
+
+The login key must be allowed these commands: `CMD_API_LOGIN_TEST`, `CMD_API_SHOW_USERS`, `CMD_API_PACKAGES_USER`,
+`CMD_API_SHOW_USER_CONFIG`, `CMD_API_SHOW_USER_USAGE`, `CMD_API_ACCOUNT_USER`, `CMD_API_SELECT_USERS`, `CMD_API_MODIFY_USER`,
+`CMD_API_USER_PASSWD` and `CMD_API_LOGIN_KEYS`.
+
+## Settings
+
+None. Everything the plugin needs arrives with the server.
+
+## Assumptions to verify against a real DirectAdmin
+
+The tests run against a fake panel written from the DirectAdmin documentation, not against a real one. Check these on a test
+server before the first release:
+
+- Every command above answers JSON with `json=yes` in the query string, a list as `{"list": [...]}` or as a plain array, and
+  an error as `{"error": "1", "text": "...", "details": "..."}`.
+- `CMD_API_ACCOUNT_USER` accepts `ip=assign`.
+- `CMD_API_SELECT_USERS` takes `suspend=Suspend` and `suspend=Unsuspend` with `location=CMD_SELECT_USERS`, and deletes with
+  `confirmed=Confirm` and `delete=yes`.
+- `CMD_API_LOGIN_KEYS` creates a `one_time_url` key for the acting user with `expiry=5m`, accepts our generated `key`, does not
+  ask for the signed in user's password, and returns the sign in address as `url`. If it does need the password, the secret in
+  the server record must be the password, not a login key.
+- The English words `DirectAdminRefusals` looks for in a refusal sentence.
+- `CMD_API_SHOW_USER_CONFIG` returns `suspended`, `domain`, `package`, `quota` and `bandwidth`, and
+  `CMD_API_SHOW_USER_USAGE` returns `quota` and `bandwidth`, all in megabytes.
+- The `/api/` JSON endpoints of newer DirectAdmin releases are not used: the `CMD_API_*` commands cover every operation and
+  exist on all supported versions.
+
+## Gaps in the host
+
+The plugin is built to the SDK contract. As of the Hostpanel checkout this was written against, the host cannot yet run it:
+
+- `PluginActivator.CapabilityContracts` does not know `provisioningPanel`, so a plugin that lists it is left out as
+  `CapabilityNotImplemented`.
+- The host has no `IPanelTransport` implementation registered.
+- `ProvisioningProviderFactory` and `ServerConnectionTester` do not look for plugin panels, and `ServerModule` is a fixed enum
+  (`DirectAdmin = 2` exists) that is not mapped to the plugin's `serverModules` ids.
+- `PanelServerConnection` has no password member, so a user and password sign in must put the password in the API token field.
+
+## Development
+
+```bash
+dotnet build -p:NuGetAudit=false
+dotnet test --no-build
+```
+
+The marketplace pictures in `screenshots/` are rendered from the SVG sources in `design/`.
+
+Read `rules/` before changing anything. Releases are described in `rules/plugin.md`.

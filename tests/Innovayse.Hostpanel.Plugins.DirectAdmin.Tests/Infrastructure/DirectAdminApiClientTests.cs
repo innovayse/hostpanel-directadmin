@@ -1,0 +1,133 @@
+using System.Net;
+using Hostpanel.Sdk.Plugins.Enums;
+using Innovayse.Hostpanel.Plugins.DirectAdmin.Domain;
+using Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure;
+using Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure.Configuration;
+using Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure.Exceptions;
+using Innovayse.Hostpanel.Plugins.DirectAdmin.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Tests.Infrastructure;
+
+/// <summary>The API client against the fake panel: what it sends, how it reads the answers and what a failure reveals.</summary>
+public sealed class DirectAdminApiClientTests
+{
+    /// <summary>The fake panel the client talks to.</summary>
+    private readonly FakeDirectAdminPanel _panel = new();
+
+    /// <summary>Builds a client for the fake panel.</summary>
+    /// <param name="secret">The login key to sign in with.</param>
+    /// <returns>The client.</returns>
+    private DirectAdminApiClient Client(string secret = FakeDirectAdminPanel.ResellerSecret)
+    {
+        var endpoint = DirectAdminEndpoint.TryCreate(ProviderHarness.Server(secret));
+        Assert.NotNull(endpoint);
+        return new DirectAdminApiClient(new HttpClient(_panel, disposeHandler: false), endpoint, NullLogger.Instance);
+    }
+
+    /// <summary>A read is a GET to the panel's own address with json=yes and the credentials in the header only.</summary>
+    [Fact]
+    public async Task ListUsersAsync_SendsAnAuthenticatedJsonGet()
+    {
+        _panel.AddAccount("acme01");
+
+        var users = await Client().ListUsersAsync(CancellationToken.None);
+
+        var request = Assert.Single(_panel.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("https", request.Scheme);
+        Assert.Equal("da.example.test", request.Host);
+        Assert.Equal(2222, request.Port);
+        Assert.Equal("CMD_API_SHOW_USERS", request.Command);
+        Assert.Equal("yes", request.Query["json"]);
+        Assert.Equal(FakeDirectAdminPanel.ResellerName + ":" + FakeDirectAdminPanel.ResellerSecret, request.Credentials);
+        Assert.Equal(new[] { "acme01" }, users.Value);
+    }
+
+    /// <summary>A change is a POST whose arguments, the password included, travel in the body and never in the address.</summary>
+    [Fact]
+    public async Task CreateUserAsync_SendsAPostWithTheSecretsInTheBodyOnly()
+    {
+        var created = await Client().CreateUserAsync(
+            new DirectAdminNewUser("acme01", ProviderHarness.SamplePassword, "owner@example.test", "example.test", "starter"),
+            CancellationToken.None);
+
+        var request = Assert.Single(_panel.Requests);
+        Assert.True(created.IsAccepted);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("CMD_API_ACCOUNT_USER", request.Command);
+        Assert.Equal(new[] { "json" }, request.Query.Keys);
+        Assert.Equal("create", request.Form["action"]);
+        Assert.Equal(ProviderHarness.SamplePassword, request.Form["passwd"]);
+        Assert.Equal(ProviderHarness.SamplePassword, request.Form["passwd2"]);
+        Assert.Equal("assign", request.Form["ip"]);
+        Assert.Equal("no", request.Form["notify"]);
+    }
+
+    /// <summary>The configuration is read into the account with its quotas in bytes and unlimited as no limit.</summary>
+    [Fact]
+    public async Task GetUserAsync_ReadsTheConfiguration()
+    {
+        _panel.AddAccount("acme01", "shop.example.test", "business", suspended: true);
+
+        var user = await Client().GetUserAsync("acme01", CancellationToken.None);
+
+        Assert.Equal(new DirectAdminUser("acme01", "shop.example.test", "business", true, 524_288_000L, null), user.Value);
+    }
+
+    /// <summary>A panel that rejects the credentials is a refusal of access, not an exception.</summary>
+    [Fact]
+    public async Task ListUsersAsync_WrongSecret_IsAnAccessRefusal()
+    {
+        var users = await Client("wrong-secret").ListUsersAsync(CancellationToken.None);
+
+        Assert.Equal(PanelRefusalReason.AccessDenied, users.Refusal);
+    }
+
+    /// <summary>A server error leaves the outcome unknown: it throws, and the message holds neither the body nor the secret.</summary>
+    [Fact]
+    public async Task ListUsersAsync_ServerError_ThrowsWithoutTheBody()
+    {
+        _panel.ForcedStatus = HttpStatusCode.InternalServerError;
+        _panel.ForcedBody = "stack trace with db-password-5521";
+
+        var failure = await Assert.ThrowsAsync<DirectAdminApiException>(() => Client().ListUsersAsync(CancellationToken.None));
+
+        Assert.Equal(500, failure.HttpStatus);
+        Assert.DoesNotContain("db-password-5521", failure.Message);
+        Assert.DoesNotContain(FakeDirectAdminPanel.ResellerSecret, failure.Message);
+    }
+
+    /// <summary>An answer that is not the panel's JSON, such as a login page, throws instead of being read.</summary>
+    [Fact]
+    public async Task ListUsersAsync_HtmlPage_Throws()
+    {
+        _panel.ForcedBody = "<html>login</html>";
+
+        await Assert.ThrowsAsync<DirectAdminApiException>(() => Client().ListUsersAsync(CancellationToken.None));
+    }
+
+    /// <summary>The sign in key is created as the account itself and its address is returned.</summary>
+    [Fact]
+    public async Task CreateLoginUrlAsync_ActsAsTheAccount()
+    {
+        _panel.AddAccount("acme01");
+
+        var link = await Client().CreateLoginUrlAsync("acme01", CancellationToken.None);
+
+        var request = Assert.Single(_panel.Requests);
+        Assert.Equal(FakeDirectAdminPanel.ResellerName + "|acme01:" + FakeDirectAdminPanel.ResellerSecret, request.Credentials);
+        Assert.Equal("one_time_url", request.Form["type"]);
+        Assert.Equal(FakeDirectAdminPanel.LoginUrl, link.Value);
+    }
+
+    /// <summary>An accepted key without a usable address is an unknown outcome, and the address is never invented.</summary>
+    [Fact]
+    public async Task CreateLoginUrlAsync_NoAddressInTheAnswer_Throws()
+    {
+        _panel.AddAccount("acme01");
+        _panel.ForcedBody = """{"error":"0","text":"Key created"}""";
+
+        await Assert.ThrowsAsync<DirectAdminApiException>(() => Client().CreateLoginUrlAsync("acme01", CancellationToken.None));
+    }
+}
