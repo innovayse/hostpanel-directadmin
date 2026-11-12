@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Innovayse.Hostpanel.Plugins.DirectAdmin</AssemblyName>
     <RootNamespace>Innovayse.Hostpanel.Plugins.DirectAdmin</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Description>DirectAdmin provisioning plugin for Hostpanel: accounts, packages, passwords, single sign on, usage and listing.</Description>
   </PropertyGroup>
 

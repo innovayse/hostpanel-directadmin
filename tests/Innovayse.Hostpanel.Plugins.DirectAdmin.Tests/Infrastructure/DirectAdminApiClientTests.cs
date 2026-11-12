@@ -1,5 +1,6 @@
 using System.Net;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Domain;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure.Configuration;
@@ -17,12 +18,19 @@ public sealed class DirectAdminApiClientTests
 
     /// <summary>Builds a client for the fake panel.</summary>
     /// <param name="secret">The login key to sign in with.</param>
+    /// <param name="handler">The handler the client talks to, or <see langword="null"/> for the fake panel.</param>
     /// <returns>The client.</returns>
-    private DirectAdminApiClient Client(string secret = FakeDirectAdminPanel.ResellerSecret)
+    private DirectAdminApiClient Client(
+        string secret = FakeDirectAdminPanel.ResellerSecret,
+        HttpMessageHandler? handler = null)
     {
         var endpoint = DirectAdminEndpoint.TryCreate(ProviderHarness.Server(secret));
         Assert.NotNull(endpoint);
-        return new DirectAdminApiClient(new HttpClient(_panel, disposeHandler: false), endpoint, NullLogger.Instance);
+        return new DirectAdminApiClient(
+            new HttpClient(handler ?? _panel, disposeHandler: false),
+            endpoint,
+            new PluginHttp(TimeProvider.System),
+            NullLogger.Instance);
     }
 
     /// <summary>A read is a GET to the panel's own address with json=yes and the credentials in the header only.</summary>
@@ -95,6 +103,30 @@ public sealed class DirectAdminApiClientTests
 
         Assert.Contains("HTTP 500", failure.Message);
         Assert.DoesNotContain("db-password-5521", failure.Message);
+        Assert.DoesNotContain(FakeDirectAdminPanel.ResellerSecret, failure.Message);
+    }
+
+    /// <summary>An answer larger than the limit is not read: the call throws and names no panel text.</summary>
+    [Fact]
+    public async Task ListUsersAsync_AnswerOverTheLimit_Throws()
+    {
+        _panel.ForcedBody = new string('a', (8 * 1024 * 1024) + 1);
+
+        var failure = await Assert.ThrowsAsync<DirectAdminApiException>(
+            () => Client().ListUsersAsync(CancellationToken.None));
+
+        Assert.Contains("larger than the limit", failure.Message);
+    }
+
+    /// <summary>A refused connection throws one exception whose message holds no address and no secret.</summary>
+    [Fact]
+    public async Task ListUsersAsync_ConnectionRefused_ThrowsWithoutTheAddress()
+    {
+        var failure = await Assert.ThrowsAsync<DirectAdminApiException>(
+            () => Client(handler: new UnreachablePanel()).ListUsersAsync(CancellationToken.None));
+
+        Assert.Contains("refused or dropped", failure.Message);
+        Assert.DoesNotContain("da.example.test", failure.Message);
         Assert.DoesNotContain(FakeDirectAdminPanel.ResellerSecret, failure.Message);
     }
 

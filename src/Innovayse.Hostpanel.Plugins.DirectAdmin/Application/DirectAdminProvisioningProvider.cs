@@ -1,5 +1,6 @@
 using Hostpanel.Sdk.Base;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Hostpanel.Sdk.Plugins.Provisioning;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Domain;
@@ -390,7 +391,13 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
     private IDirectAdminApi? ApiFor(PanelServerConnection server)
     {
         var endpoint = DirectAdminEndpoint.TryCreate(server);
-        return endpoint is null ? null : new DirectAdminApiClient(_transport.CreateClient(), endpoint, Logger);
+        if (endpoint is null)
+        {
+            return null;
+        }
+
+        // The server is passed so the operator's "accept a self signed certificate" setting applies to this panel.
+        return new DirectAdminApiClient(_transport.CreateClient(server), endpoint, new PluginHttp(_time), Logger);
     }
 
     /// <summary>Answers the existing account of a create that found its user name already taken.</summary>

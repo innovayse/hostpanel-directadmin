@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Domain;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure.Configuration;
@@ -30,8 +32,17 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <summary>The media type the plugin asks the panel to answer in.</summary>
     private const string JsonMediaType = "application/json";
 
+    /// <summary>The largest answer the plugin reads, in bytes; a large user list stays below it.</summary>
+    private const int MaxBodyBytes = 8 * 1024 * 1024;
+
+    /// <summary>How long one command may take, from the first byte sent to the last byte of the answer read.</summary>
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>The client from the host's transport; the host owns its connection pool.</summary>
     private readonly HttpClient _http;
+
+    /// <summary>Sends the requests and reads the answers with a deadline, a size limit and one kind of fault.</summary>
+    private readonly PluginHttp _pluginHttp;
 
     /// <summary>Where the server answers and the credentials the requests are signed with.</summary>
     private readonly DirectAdminEndpoint _endpoint;
@@ -42,10 +53,12 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <summary>Initializes the client.</summary>
     /// <param name="http">The client created by the host's transport for this operation.</param>
     /// <param name="endpoint">Where the server answers and the credentials to sign with.</param>
+    /// <param name="pluginHttp">Sends the requests and reads the answers with a deadline and a size limit.</param>
     /// <param name="logger">Structured logger.</param>
-    public DirectAdminApiClient(HttpClient http, DirectAdminEndpoint endpoint, ILogger logger)
+    public DirectAdminApiClient(HttpClient http, DirectAdminEndpoint endpoint, PluginHttp pluginHttp, ILogger logger)
     {
         _http = http;
+        _pluginHttp = pluginHttp;
         _endpoint = endpoint;
         _logger = logger;
     }
@@ -290,7 +303,10 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <param name="call">The command.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The flattened answer, or an access refusal when the panel rejected the credentials (HTTP 401 or 403).</returns>
-    /// <exception cref="DirectAdminApiException">The panel answered a server error, or something that is not its JSON.</exception>
+    /// <exception cref="DirectAdminApiException">
+    /// The panel answered a server error, or something that is not its JSON, or the request failed at the transport,
+    /// timed out, came back from another host, or the answer was larger than the limit.
+    /// </exception>
     private async Task<DirectAdminResult<DirectAdminReplyWire>> SendAsync(DirectAdminCall call, CancellationToken ct)
     {
         var query = new List<KeyValuePair<string, string>> { Pair(DirectAdminFields.Json, DirectAdminFields.Yes) };
@@ -307,20 +323,29 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
             message.Content = new FormUrlEncodedContent(call.Arguments);
         }
 
-        using var response = await _http.SendAsync(message, ct);
-        var status = (int)response.StatusCode;
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        try
         {
-            _logger.LogWarning("DirectAdmin {Command} was not allowed (HTTP {Status}).", call.Command, status);
-            return DirectAdminResult<DirectAdminReplyWire>.Refuse(PanelRefusalReason.AccessDenied);
-        }
+            using var response = await _pluginHttp.SendAsync(_http, message, RequestTimeout, ct);
+            PluginHttp.EnsureFinalHost(response, _endpoint.BaseAddress);
+            var status = (int)response.StatusCode;
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                _logger.LogWarning("DirectAdmin {Command} was not allowed (HTTP {Status}).", call.Command, status);
+                return DirectAdminResult<DirectAdminReplyWire>.Refuse(PanelRefusalReason.AccessDenied);
+            }
 
-        if (!response.IsSuccessStatusCode)
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new DirectAdminApiException(call.Command, status, "unexpected status");
+            }
+
+            var bytes = await _pluginHttp.ReadBoundedAsync(response, MaxBodyBytes, RequestTimeout, ct);
+            return DirectAdminResult<DirectAdminReplyWire>.Ok(
+                DirectAdminReplyReader.Read(call.Command, status, Encoding.UTF8.GetString(bytes)));
+        }
+        catch (PluginHttpException ex)
         {
-            throw new DirectAdminApiException(call.Command, status, "unexpected status");
+            throw new DirectAdminApiException(call.Command, ex.Fault);
         }
-
-        var body = await response.Content.ReadAsStringAsync(ct);
-        return DirectAdminResult<DirectAdminReplyWire>.Ok(DirectAdminReplyReader.Read(call.Command, status, body));
     }
 }
