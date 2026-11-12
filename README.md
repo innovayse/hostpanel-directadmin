@@ -8,7 +8,7 @@ server. It is owned and published by Innovayse. It is an external plugin: a sepa
 the published `Hostpanel.Sdk` package and implements `IProvisioningPanelPlugin`.
 
 - Plugin id: `directadmin`, type `Provisioning`, capability `provisioningPanel`, server module `directadmin`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.5.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.7.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 

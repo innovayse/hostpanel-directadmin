@@ -2,6 +2,7 @@ using System.Net;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Provisioning;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Application;
+using Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure.Exceptions;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Tests.Support;
 using Microsoft.Extensions.Configuration;
 
@@ -80,7 +81,7 @@ public sealed class DirectAdminConnectionTests
             CancellationToken.None);
 
         Assert.Equal(PanelConnectionOutcome.Unreachable, result.Outcome);
-        Assert.Contains(log.Lines, line => line.Contains(nameof(HttpRequestException), StringComparison.Ordinal));
+        Assert.Contains(log.Lines, line => line.Contains(nameof(DirectAdminApiException), StringComparison.Ordinal));
         Assert.DoesNotContain(log.Lines, line => line.Contains("da.example.test", StringComparison.Ordinal));
     }
 

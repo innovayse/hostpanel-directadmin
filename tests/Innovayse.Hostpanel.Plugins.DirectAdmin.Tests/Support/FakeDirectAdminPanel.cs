@@ -90,11 +90,22 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
         return Requests.Count(request => request.Command == command);
     }
 
-    /// <summary>Answers a request from the accounts and records it.</summary>
+    /// <summary>Answers a request and names the request on the answer, as the host's transport does.</summary>
     /// <param name="request">The request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The panel's answer.</returns>
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var response = await AnswerAsync(request, cancellationToken);
+        response.RequestMessage = request;
+        return response;
+    }
+
+    /// <summary>Answers a request from the accounts and records it.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The panel's answer.</returns>
+    private async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var uri = request.RequestUri!;
