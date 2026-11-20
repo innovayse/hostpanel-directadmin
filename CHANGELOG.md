@@ -6,6 +6,14 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-20
+
+### Changed
+
+- A create for a client without an e-mail address is refused with the reason `Other` before any request. The plugin no longer sends the invented address `user@domain`.
+- The README and `rules/plugin.md` describe the real package layout, where `plugin.json` and `assets/icon.svg` live in the project folder, and say why the plugin declares no settings. The note about the missing password member now says it holds for SDK 3.7.0, the version the plugin pins.
+- The README lists what the legacy API cannot give: the server version, the figures of all accounts in one call, and refusal codes.
+
 ## [1.0.1] - 2026-11-12
 
 ### Changed

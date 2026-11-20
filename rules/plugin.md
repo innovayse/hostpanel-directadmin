@@ -27,12 +27,22 @@ Dependencies point inward only: Infrastructure may use Application and Domain, A
 nothing of ours. The entry point is the one Application class allowed to build the Infrastructure client, because the host
 creates the plugin and the plugin has to compose itself. `Architecture/LayerDependencyTests` enforces this.
 
+## The package
+
+The manifest and the icon live in the project folder, not at the repository root: `src/Innovayse.Hostpanel.Plugins.DirectAdmin/plugin.json`
+and `src/Innovayse.Hostpanel.Plugins.DirectAdmin/assets/icon.svg`. `release.yml` stages the package folder from there, with exactly
+these entries: the plugin assembly, `plugin.json`, `CHANGELOG.md` (the marketplace reads the release notes of the version from it),
+`assets/icon.svg`, `screenshots/` and `LICENSE`. Never copy the whole build output: it holds the SDK and `Microsoft.Extensions.*`
+assemblies the host already provides and refuses.
+
 ## The manifest (`plugin.json`)
 
 - `id` is the plugin id: lower case, digits and single hyphens, never changed after release.
 - `author` is `Innovayse`. `type` is `Provisioning`. `capabilities` lists `provisioningPanel`. `serverModules` lists the module
   ids the plugin serves.
 - `entryPoint` is the full name of the provider class and must be updated if the class moves.
+- `settings` and `locales` are added when the plugin reads a plugin setting, with texts in en, ru and hy. This plugin reads none:
+  everything arrives with the server record, so it declares neither.
 - `version` equals `<Version>` in the project file and the release tag, without the `v`.
 
 ## What a plugin may and may not do
