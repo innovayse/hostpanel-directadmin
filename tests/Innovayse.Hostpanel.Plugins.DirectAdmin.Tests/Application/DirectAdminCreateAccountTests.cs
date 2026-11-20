@@ -38,14 +38,20 @@ public sealed class DirectAdminCreateAccountTests
         Assert.Equal("owner@example.test", create.Form["email"]);
     }
 
-    /// <summary>A client without an e-mail address gets DirectAdmin's own default, user at domain.</summary>
-    [Fact]
-    public async Task CreateAccountAsync_ClientWithoutEmail_UsesTheDefaultAddress()
+    /// <summary>A client without an e-mail address is refused before any request, and no address is invented.</summary>
+    /// <param name="email">The client's address.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CreateAccountAsync_ClientWithoutEmail_IsRefusedWithoutARequest(string? email)
     {
-        await Harness.Provider.CreateAccountAsync(ProviderHarness.Create(email: null), CancellationToken.None);
+        var result = await Harness.Provider.CreateAccountAsync(ProviderHarness.Create(email: email), CancellationToken.None);
 
-        var create = Harness.Panel.Requests.Single(request => request.Command == "CMD_API_ACCOUNT_USER");
-        Assert.Equal("acme01@example.test", create.Form["email"]);
+        Assert.Equal(PanelOperationOutcome.Refused, result.Outcome);
+        Assert.Equal(PanelRefusalReason.Other, result.Reason);
+        Assert.Empty(Harness.Panel.Requests);
+        Assert.Equal(0, Harness.Transport.ClientsCreated);
     }
 
     /// <summary>A user name DirectAdmin cannot accept is refused without a request.</summary>

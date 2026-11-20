@@ -81,6 +81,18 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             return PanelCreateResult.Refused(PanelRefusalReason.DomainInvalid);
         }
 
+        // DirectAdmin requires a contact address and the plugin does not invent one: a made up mailbox would be the
+        // account's owner address on the panel.
+        var email = context.Client.Email;
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            Logger.LogWarning(
+                "DirectAdmin create for service {ServiceId} was refused before any request: "
+                + "the client has no e-mail address.",
+                context.Service.ServiceId);
+            return PanelCreateResult.Refused(PanelRefusalReason.Other);
+        }
+
         var api = ApiFor(context.Server);
         if (api is null)
         {
@@ -110,7 +122,7 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
         }
 
         var created = await api.CreateUserAsync(
-            new DirectAdminNewUser(username, context.Password, ContactEmail(context), context.DomainName, context.Package.Name),
+            new DirectAdminNewUser(username, context.Password, email, context.DomainName, context.Package.Name),
             ct);
         if (created.Refusal is not { } refusal)
         {
@@ -363,18 +375,6 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
 
         var next = window.Count > AccountsPerPage ? page[^1] : null;
         return PanelAccountListResult.Page(accounts, next);
-    }
-
-    /// <summary>
-    /// Chooses the contact address of a new account. DirectAdmin requires one, and the host may not have it; the address
-    /// <c>user@domain</c> is DirectAdmin's own default for an account, and nothing is sent to it because the create
-    /// command switches notification off.
-    /// </summary>
-    /// <param name="context">The create the address is for.</param>
-    /// <returns>The client's e-mail address, or the default.</returns>
-    private static string ContactEmail(PanelCreateAccountContext context)
-    {
-        return string.IsNullOrWhiteSpace(context.Client.Email) ? $"{context.Username}@{context.DomainName}" : context.Client.Email;
     }
 
     /// <summary>Turns a command result into the answer of an operation that returns nothing else.</summary>

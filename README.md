@@ -19,7 +19,7 @@ The provisioning reference of an account is its DirectAdmin user name, which the
 
 | Host operation | DirectAdmin command | Notes |
 |---|---|---|
-| Create account | `CMD_API_ACCOUNT_USER` | The user name is checked first (lower case letters and digits, starting with a letter, 16 at most). A user name the panel already holds is answered `AlreadyApplied` with its domain. The package must be in `CMD_API_PACKAGES_USER`. The panel picks the IP address (`ip=assign`) and sends no mail (`notify=no`). A client without an e-mail address gets `user@domain`. If the create answers an error but the account exists afterwards, the answer is `AlreadyApplied`. |
+| Create account | `CMD_API_ACCOUNT_USER` | The user name is checked first (lower case letters and digits, starting with a letter, 16 at most). A user name the panel already holds is answered `AlreadyApplied` with its domain. The package must be in `CMD_API_PACKAGES_USER`. The panel picks the IP address (`ip=assign`) and sends no mail (`notify=no`). A client without an e-mail address is refused as `Other` before any request: DirectAdmin requires a contact address and the plugin does not invent one. If the create answers an error but the account exists afterwards, the answer is `AlreadyApplied`. |
 | Suspend, unsuspend | `CMD_API_SELECT_USERS` | The command toggles, so the plugin reads the account's `suspended` flag first and sends the command only when the state differs. |
 | Terminate | `CMD_API_SELECT_USERS` with `delete=yes` | An account that is gone is `AlreadyApplied`. A refused delete of an account that is still there is `Refused`. |
 | Change package | `CMD_API_MODIFY_USER` | The package must be in `CMD_API_PACKAGES_USER`; an account already on it is `AlreadyApplied`. |
@@ -51,7 +51,8 @@ The login key must be allowed these commands: `CMD_API_LOGIN_TEST`, `CMD_API_SHO
 
 ## Settings
 
-None. Everything the plugin needs arrives with the server.
+None, so `plugin.json` has no `settings` and no `locales`: there is nothing to show an operator in three languages. Everything the
+plugin needs arrives with the server (address, port, SSL switch, user and login key or password).
 
 ## Assumptions to verify against a real DirectAdmin
 
@@ -81,7 +82,8 @@ The plugin is built to the SDK contract. As of the Hostpanel checkout this was w
 - The host has no `IPanelTransport` implementation registered.
 - `ProvisioningProviderFactory` and `ServerConnectionTester` do not look for plugin panels, and `ServerModule` is a fixed enum
   (`DirectAdmin = 2` exists) that is not mapped to the plugin's `serverModules` ids.
-- `PanelServerConnection` has no password member, so a user and password sign in must put the password in the API token field.
+- `PanelServerConnection` of the pinned SDK (3.7.0) has no password member, so a user and password sign in must put the password in
+  the API token field. Later SDK versions add a password member; this plugin does not use it until the pin moves.
 
 ## Development
 
@@ -92,7 +94,20 @@ dotnet test --no-build
 
 The marketplace pictures in `screenshots/` are rendered from the SVG sources in `design/`.
 
-Read `rules/` before changing anything. Releases are described in `rules/plugin.md`.
+Read `rules/` before changing anything. Releases and the package folder are described in `rules/plugin.md`.
+
+The layout differs from some sibling plugins on purpose: `plugin.json` and `assets/icon.svg` sit in the project folder
+`src/Innovayse.Hostpanel.Plugins.DirectAdmin/`, next to the code that ships them, and `release.yml` stages the package from there.
+
+## What the plugin does not do, and why
+
+- **Server version.** No `CMD_API_*` command of the legacy API returns the DirectAdmin version, so the connection test reports the
+  number of accounts only.
+- **One call for every account's figures.** The legacy API has no command that returns the configuration or the usage of all
+  users at once, so a page of the account listing costs one `CMD_API_SHOW_USER_CONFIG` request per account. The listing is paged
+  by the cursor, 50 accounts a page, so the cost of one call is bounded.
+- **Refusal codes.** A refusal arrives as `error`, `text` and `details`, with no code, so `DirectAdminRefusals` reads the English
+  sentences and the list under "Assumptions to verify" names that dependency.
 
 ## Brand assets
 
