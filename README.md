@@ -8,7 +8,8 @@ server. It is owned and published by Innovayse. It is an external plugin: a sepa
 the published `Hostpanel.Sdk` package and implements `IProvisioningPanelPlugin`.
 
 - Plugin id: `directadmin`, type `Provisioning`, capability `provisioningPanel`, server module `directadmin`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.7.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
+- Host: Hostpanel 0.8.0 or later, the first release that ships Hostpanel.Sdk 3.11.0, whose `PanelServerAddress` the plugin calls.
 - Target: `net8.0`.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
@@ -82,8 +83,8 @@ The plugin is built to the SDK contract. As of the Hostpanel checkout this was w
 - The host has no `IPanelTransport` implementation registered.
 - `ProvisioningProviderFactory` and `ServerConnectionTester` do not look for plugin panels, and `ServerModule` is a fixed enum
   (`DirectAdmin = 2` exists) that is not mapped to the plugin's `serverModules` ids.
-- `PanelServerConnection` of the pinned SDK (3.7.0) has no password member, so a user and password sign in must put the password in
-  the API token field. Later SDK versions add a password member; this plugin does not use it until the pin moves.
+- `PanelServerConnection` carries a password member since SDK 3.9.0, but a host fills it only from a release that reads it, so
+  a user and password sign in still puts the password in the API token field, as every server saved so far has it there.
 
 ## Development
 

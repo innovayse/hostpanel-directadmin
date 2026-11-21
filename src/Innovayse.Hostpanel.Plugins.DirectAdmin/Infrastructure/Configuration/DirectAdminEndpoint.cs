@@ -15,12 +15,6 @@ public sealed class DirectAdminEndpoint
     /// <summary>The separator DirectAdmin reads in a user name to act as another user: <c>reseller|user</c>.</summary>
     private const char ActAsSeparator = '|';
 
-    /// <summary>The scheme of an address on a server whose saved setting is HTTPS.</summary>
-    private const string SecureScheme = "https";
-
-    /// <summary>The scheme of an address on a server whose saved setting is plain HTTP.</summary>
-    private const string PlainScheme = "http";
-
     /// <summary>The scheme of the basic authentication header.</summary>
     private const string BasicScheme = "Basic";
 
@@ -54,19 +48,17 @@ public sealed class DirectAdminEndpoint
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(server.Hostname) || Uri.CheckHostName(server.Hostname) == UriHostNameType.Unknown)
+        // The scheme, the port, the IPv6 brackets and the refusal of a host name that is not one all come from the SDK.
+        Uri baseAddress;
+        try
+        {
+            baseAddress = PanelServerAddress.BaseUri(server, DirectAdminConnectionDefaults.Port);
+        }
+        catch (ArgumentException)
         {
             return null;
         }
 
-        var port = server.Port ?? DirectAdminConnectionDefaults.Port;
-        if (port is < DirectAdminConnectionDefaults.MinPort or > DirectAdminConnectionDefaults.MaxPort)
-        {
-            return null;
-        }
-
-        var scheme = server.UseSsl ? SecureScheme : PlainScheme;
-        var baseAddress = new UriBuilder(scheme, server.Hostname, port).Uri;
         return new DirectAdminEndpoint(baseAddress, server.Username, server.ApiToken);
     }
 
