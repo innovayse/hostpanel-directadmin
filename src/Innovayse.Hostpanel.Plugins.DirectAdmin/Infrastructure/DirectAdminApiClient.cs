@@ -99,25 +99,31 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
                 reply.Field(DirectAdminFields.Domain),
                 reply.Field(DirectAdminFields.Package),
                 reply.Field(DirectAdminFields.Suspended) == DirectAdminFields.Yes,
-                DirectAdminMegabytes.ToBytes(reply.Field(DirectAdminFields.Quota)),
-                DirectAdminMegabytes.ToBytes(reply.Field(DirectAdminFields.Bandwidth))),
+                reply.Field(DirectAdminFields.Ip),
+                ReadFigures(reply)),
             ct);
     }
 
     /// <inheritdoc/>
-    public Task<DirectAdminResult<DirectAdminUsage>> GetUsageAsync(string username, CancellationToken ct)
+    public Task<DirectAdminResult<DirectAdminFigures>> GetPackageAsync(string packageName, CancellationToken ct)
+    {
+        var call = new DirectAdminCall(
+            HttpMethod.Get,
+            DirectAdminCommands.ShowPackages,
+            [Pair(DirectAdminFields.Package, packageName)],
+            [packageName]);
+        return QueryAsync(call, ReadFigures, ct);
+    }
+
+    /// <inheritdoc/>
+    public Task<DirectAdminResult<DirectAdminFigures>> GetUsageAsync(string username, CancellationToken ct)
     {
         var call = new DirectAdminCall(
             HttpMethod.Get,
             DirectAdminCommands.ShowUserUsage,
             [Pair(DirectAdminFields.User, username)],
             [username]);
-        return QueryAsync(
-            call,
-            reply => new DirectAdminUsage(
-                DirectAdminMegabytes.ToBytes(reply.Field(DirectAdminFields.Quota)),
-                DirectAdminMegabytes.ToBytes(reply.Field(DirectAdminFields.Bandwidth))),
-            ct);
+        return QueryAsync(call, ReadFigures, ct);
     }
 
     /// <inheritdoc/>
@@ -238,6 +244,22 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     private static KeyValuePair<string, string> Pair(string name, string value)
     {
         return new KeyValuePair<string, string>(name, value);
+    }
+
+    /// <summary>
+    /// Reads the five figures out of an answer. A configuration and a package carry them as the amounts allowed and a usage
+    /// report as the amounts in use, under the same member names, so one reader serves all three.
+    /// </summary>
+    /// <param name="reply">The answer, which carries no error.</param>
+    /// <returns>The figures; each is <see langword="null"/> when the answer has no usable figure for it.</returns>
+    private static DirectAdminFigures ReadFigures(DirectAdminReplyWire reply)
+    {
+        return new DirectAdminFigures(
+            DirectAdminMegabytes.ToBytes(reply.Field(DirectAdminFields.Quota)),
+            DirectAdminMegabytes.ToBytes(reply.Field(DirectAdminFields.Bandwidth)),
+            DirectAdminCounts.ToCount(reply.Field(DirectAdminFields.Emails)),
+            DirectAdminCounts.ToCount(reply.Field(DirectAdminFields.Databases)),
+            DirectAdminCounts.ToCount(reply.Field(DirectAdminFields.VirtualDomains)));
     }
 
     /// <summary>Reads the sign in address out of the answer to the key command.</summary>

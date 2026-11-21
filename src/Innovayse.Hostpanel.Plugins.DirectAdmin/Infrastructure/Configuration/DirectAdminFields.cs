@@ -36,7 +36,7 @@ public static class DirectAdminFields
     /// <summary>The package argument.</summary>
     public const string Package = "package";
 
-    /// <summary>The address a new user is given; <c>assign</c> lets the panel pick one.</summary>
+    /// <summary>The address a new user is given (<c>assign</c> lets the panel pick one), and the configuration member that holds the address an account was given.</summary>
     public const string Ip = "ip";
 
     /// <summary>The value of <see cref="Ip"/> that lets the panel pick a free address.</summary>
@@ -129,11 +129,20 @@ public static class DirectAdminFields
     /// <summary>The configuration member that says whether the user is suspended.</summary>
     public const string Suspended = "suspended";
 
-    /// <summary>The configuration member that holds the disk quota, and the usage member that holds the disk used (megabytes).</summary>
+    /// <summary>The configuration and package member that holds the disk quota, and the usage member that holds the disk used (megabytes).</summary>
     public const string Quota = "quota";
 
-    /// <summary>The configuration member that holds the traffic quota, and the usage member that holds the traffic used (megabytes).</summary>
+    /// <summary>The configuration and package member that holds the traffic quota, and the usage member that holds the traffic used (megabytes).</summary>
     public const string Bandwidth = "bandwidth";
+
+    /// <summary>The configuration and package member that holds the number of mailboxes allowed, and the usage member that holds the number in use.</summary>
+    public const string Emails = "nemails";
+
+    /// <summary>The configuration and package member that holds the number of databases allowed, and the usage member that holds the number in use.</summary>
+    public const string Databases = "mysql";
+
+    /// <summary>The configuration and package member that holds the number of virtual domains allowed, and the usage member that holds the number in use.</summary>
+    public const string VirtualDomains = "vdomains";
 
     /// <summary>The answer member that means "no error".</summary>
     public const string NoError = "0";

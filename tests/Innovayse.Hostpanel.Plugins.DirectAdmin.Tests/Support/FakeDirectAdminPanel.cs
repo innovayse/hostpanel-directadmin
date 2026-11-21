@@ -31,6 +31,12 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
     /// <summary>Gets the package names the fake offers.</summary>
     public List<string> Packages { get; } = ["starter", "business"];
 
+    /// <summary>Gets the limits of the packages that differ from the defaults, by package name; a package not listed here has the defaults.</summary>
+    public Dictionary<string, FakePackage> PackageLimits { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets or sets the sentence the read of one package is refused with; <see langword="null"/> lets it through.</summary>
+    public string? RefusePackageReadWith { get; set; }
+
     /// <summary>Gets every request received, in order.</summary>
     public List<RecordedRequest> Requests { get; } = [];
 
@@ -156,7 +162,7 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
 
                 return Json(new Dictionary<string, object> { ["list"] = _accounts.Keys.ToArray() });
             case "CMD_API_PACKAGES_USER":
-                return Json(new Dictionary<string, object> { ["list"] = Packages.ToArray() });
+                return request.Query.TryGetValue("package", out var package) ? ShowPackage(package) : Json(new Dictionary<string, object> { ["list"] = Packages.ToArray() });
             case "CMD_API_SHOW_USER_CONFIG":
                 return ShowConfig(request.Query["user"]);
             case "CMD_API_SHOW_USER_USAGE":
@@ -202,7 +208,36 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
             ("domain", account.Domain),
             ("package", account.Package),
             ("quota", account.Quota),
-            ("bandwidth", account.Bandwidth));
+            ("bandwidth", account.Bandwidth),
+            ("ip", account.Ip),
+            ("nemails", account.Emails),
+            ("mysql", account.Databases),
+            ("vdomains", account.Domains));
+    }
+
+    /// <summary>Answers the limits of one package.</summary>
+    /// <param name="name">The package name.</param>
+    /// <returns>The limits, or the error DirectAdmin gives for an unknown package.</returns>
+    private HttpResponseMessage ShowPackage(string name)
+    {
+        if (RefusePackageReadWith is not null)
+        {
+            return Failed("Unable to show package", RefusePackageReadWith);
+        }
+
+        if (!Packages.Contains(name))
+        {
+            return Failed("Unable to show package", "Package does not exist");
+        }
+
+        var limits = PackageLimits.GetValueOrDefault(name) ?? new FakePackage();
+        return Ok(
+            ("name", name),
+            ("quota", limits.Quota),
+            ("bandwidth", limits.Bandwidth),
+            ("nemails", limits.Emails),
+            ("mysql", limits.Databases),
+            ("vdomains", limits.Domains));
     }
 
     /// <summary>Answers the usage of a user.</summary>
@@ -215,7 +250,12 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
             return Failed("Unable to show user", "User does not exist");
         }
 
-        return Ok(("quota", account.QuotaUsed), ("bandwidth", account.BandwidthUsed));
+        return Ok(
+            ("quota", account.QuotaUsed),
+            ("bandwidth", account.BandwidthUsed),
+            ("nemails", account.EmailsUsed),
+            ("mysql", account.DatabasesUsed),
+            ("vdomains", account.DomainsUsed));
     }
 
     /// <summary>Creates a user.</summary>

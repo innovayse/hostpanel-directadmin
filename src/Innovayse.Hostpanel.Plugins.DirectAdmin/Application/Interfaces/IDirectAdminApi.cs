@@ -33,11 +33,17 @@ public interface IDirectAdminApi
     /// <returns>The account, or a refusal.</returns>
     Task<DirectAdminResult<DirectAdminUser>> GetUserAsync(string username, CancellationToken ct);
 
+    /// <summary>Reads the limits of one package.</summary>
+    /// <param name="packageName">The package name, as <see cref="ListPackagesAsync"/> gave it.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The limits of the package, or a refusal.</returns>
+    Task<DirectAdminResult<DirectAdminFigures>> GetPackageAsync(string packageName, CancellationToken ct);
+
     /// <summary>Reads what one account has used.</summary>
     /// <param name="username">The user name of the account.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The usage, or a refusal.</returns>
-    Task<DirectAdminResult<DirectAdminUsage>> GetUsageAsync(string username, CancellationToken ct);
+    Task<DirectAdminResult<DirectAdminFigures>> GetUsageAsync(string username, CancellationToken ct);
 
     /// <summary>Creates a user account.</summary>
     /// <param name="user">The account to create.</param>

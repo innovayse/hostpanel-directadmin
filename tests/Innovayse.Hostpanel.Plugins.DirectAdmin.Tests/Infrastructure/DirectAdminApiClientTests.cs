@@ -80,7 +80,34 @@ public sealed class DirectAdminApiClientTests
 
         var user = await Client().GetUserAsync("acme01", CancellationToken.None);
 
-        Assert.Equal(new DirectAdminUser("shop.example.test", "business", true, 524_288_000L, null), user.Value);
+        var limits = new DirectAdminFigures(524_288_000L, null, 25, null, 10);
+        Assert.Equal(new DirectAdminUser("shop.example.test", "business", true, "192.0.2.20", limits), user.Value);
+    }
+
+    /// <summary>The usage is read into the same figures, as the amounts in use.</summary>
+    [Fact]
+    public async Task GetUsageAsync_ReadsWhatIsUsed()
+    {
+        _panel.AddAccount("acme01");
+
+        var usage = await Client().GetUsageAsync("acme01", CancellationToken.None);
+
+        Assert.Equal(new DirectAdminFigures(13_107_200L, 3_145_728L, 3, 1, 2), usage.Value);
+    }
+
+    /// <summary>One package is asked for with a GET that names it, and its limits are read into the figures.</summary>
+    [Fact]
+    public async Task GetPackageAsync_ReadsTheLimitsOfThePackage()
+    {
+        _panel.PackageLimits["business"] = new FakePackage { Quota = "2048", Bandwidth = "10240", Emails = "unlimited", Databases = "5", Domains = "unlimited" };
+
+        var package = await Client().GetPackageAsync("business", CancellationToken.None);
+
+        var request = Assert.Single(_panel.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("CMD_API_PACKAGES_USER", request.Command);
+        Assert.Equal("business", request.Query["package"]);
+        Assert.Equal(new DirectAdminFigures(2_147_483_648L, 10_737_418_240L, null, 5, null), package.Value);
     }
 
     /// <summary>A panel that rejects the credentials is a refusal of access, not an exception.</summary>

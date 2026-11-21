@@ -5,9 +5,10 @@
 
 A provisioning plugin for [Hostpanel](https://github.com/innovayse/hostpanel) that runs hosting accounts on a DirectAdmin
 server. It is owned and published by Innovayse. It is an external plugin: a separate .NET class library that references only
-the published `Hostpanel.Sdk` package and implements `IProvisioningPanelPlugin`.
+the published `Hostpanel.Sdk` package and implements `IProvisioningPanelPlugin`, `IProvisioningPanelLoginPlugin` and
+`IProvisioningPanelPackagesPlugin`.
 
-- Plugin id: `directadmin`, type `Provisioning`, capability `provisioningPanel`, server module `directadmin`, manifest version 2.
+- Plugin id: `directadmin`, type `Provisioning`, capabilities `provisioningPanel`, `provisioningPanelLogin` and `provisioningPanelPackages`, server module `directadmin`, manifest version 2.
 - SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Host: Hostpanel 0.8.0 or later, the first release that ships Hostpanel.Sdk 3.11.0, whose `PanelServerAddress` the plugin calls.
 - Target: `net8.0`.
@@ -20,15 +21,17 @@ The provisioning reference of an account is its DirectAdmin user name, which the
 
 | Host operation | DirectAdmin command | Notes |
 |---|---|---|
-| Create account | `CMD_API_ACCOUNT_USER` | The user name is checked first (lower case letters and digits, starting with a letter, 16 at most). A user name the panel already holds is answered `AlreadyApplied` with its domain. The package must be in `CMD_API_PACKAGES_USER`. The panel picks the IP address (`ip=assign`) and sends no mail (`notify=no`). A client without an e-mail address is refused as `Other` before any request: DirectAdmin requires a contact address and the plugin does not invent one. If the create answers an error but the account exists afterwards, the answer is `AlreadyApplied`. |
+| Create account | `CMD_API_ACCOUNT_USER` | The user name is checked first (lower case letters and digits, starting with a letter, 16 at most). A user name the panel already holds is answered `AlreadyApplied` with its domain. The package must be in `CMD_API_PACKAGES_USER`. The panel picks the IP address (`ip=assign`) and sends no mail (`notify=no`). A client without an e-mail address is refused as `Other` before any request: DirectAdmin requires a contact address and the plugin does not invent one. A reseller level create is refused as `Other` before any request and never creates a user in its place. If the create answers an error but the account exists afterwards, the answer is `AlreadyApplied`. |
 | Suspend, unsuspend | `CMD_API_SELECT_USERS` | The command toggles, so the plugin reads the account's `suspended` flag first and sends the command only when the state differs. |
 | Terminate | `CMD_API_SELECT_USERS` with `delete=yes` | An account that is gone is `AlreadyApplied`. A refused delete of an account that is still there is `Refused`. |
 | Change package | `CMD_API_MODIFY_USER` | The package must be in `CMD_API_PACKAGES_USER`; an account already on it is `AlreadyApplied`. |
 | Change password | `CMD_API_USER_PASSWD` | |
 | Single sign on | `CMD_API_LOGIN_KEYS`, type `one_time_url` | Created as `reseller\|user`, valid five minutes, usable once. The returned address is a secret and is never logged. |
-| Usage | `CMD_API_SHOW_USER_CONFIG`, `CMD_API_SHOW_USER_USAGE` | Disk and traffic, used and limit, in bytes (DirectAdmin reports megabytes). `unlimited` is no limit. |
+| Usage | `CMD_API_SHOW_USER_CONFIG`, `CMD_API_SHOW_USER_USAGE` | Disk and traffic, used and limit, in bytes (DirectAdmin reports megabytes), and the mailboxes, databases and domains, used and limit, as counts. `unlimited` is no limit. DirectAdmin reports no inode figure, so the inode figures stay empty. |
+| Login details | `CMD_API_SHOW_USER_CONFIG` | The user name, the domain, the address assigned to the account and the panel's sign in page. DirectAdmin never reveals a stored password, so the password is empty. Read only. |
+| List packages | `CMD_API_PACKAGES_USER`, then `CMD_API_PACKAGES_USER` with `package` for each name | Every package with its disk and traffic limits in bytes and its mailbox, database and domain limits as counts. One request per package. A refusal of any request refuses the whole listing, so no package is hidden. |
 | Test connection | `CMD_API_LOGIN_TEST`, `CMD_API_SHOW_USERS` | Never throws for a panel that cannot be reached. The version is not reported. |
-| List accounts | `CMD_API_SHOW_USERS`, `CMD_API_SHOW_USER_CONFIG` | Pages of 50 in user name order; the cursor is the last user name of the page. |
+| List accounts | `CMD_API_SHOW_USERS`, `CMD_API_SHOW_USER_CONFIG` | Pages of 50 in user name order; the cursor is the last user name of the page. A reseller level listing is refused as `Other` before any request. |
 
 Every command is sent with `json=yes`. Reads are GET, changes are POST with a form body, so no password is ever in an address.
 All calls go through the host's `IPanelTransport`; the plugin never creates its own `HttpClient`.
@@ -69,8 +72,11 @@ server before the first release:
   ask for the signed in user's password, and returns the sign in address as `url`. If it does need the password, the secret in
   the server record must be the password, not a login key.
 - The English words `DirectAdminRefusals` looks for in a refusal sentence.
-- `CMD_API_SHOW_USER_CONFIG` returns `suspended`, `domain`, `package`, `quota` and `bandwidth`, and
-  `CMD_API_SHOW_USER_USAGE` returns `quota` and `bandwidth`, all in megabytes.
+- `CMD_API_SHOW_USER_CONFIG` returns `suspended`, `domain`, `package`, `ip`, `quota` and `bandwidth` (megabytes) and `nemails`,
+  `mysql` and `vdomains` (counts), and `CMD_API_SHOW_USER_USAGE` returns the same `quota`, `bandwidth`, `nemails`, `mysql` and
+  `vdomains` as the amounts in use. These names are from the DirectAdmin documentation.
+- `CMD_API_PACKAGES_USER` with `package` set to a name returns `quota`, `bandwidth`, `nemails`, `mysql` and `vdomains` for that
+  package. This is from the DirectAdmin documentation.
 - The `/api/` JSON endpoints of newer DirectAdmin releases are not used: the `CMD_API_*` commands cover every operation and
   exist on all supported versions.
 
@@ -83,6 +89,8 @@ The plugin is built to the SDK contract. As of the Hostpanel checkout this was w
 - The host has no `IPanelTransport` implementation registered.
 - `ProvisioningProviderFactory` and `ServerConnectionTester` do not look for plugin panels, and `ServerModule` is a fixed enum
   (`DirectAdmin = 2` exists) that is not mapped to the plugin's `serverModules` ids.
+- The host does not call `IProvisioningPanelLoginPlugin` or `IProvisioningPanelPackagesPlugin` yet, so the login details and
+  the package listing are tested through the SDK contract only.
 - `PanelServerConnection` carries a password member since SDK 3.9.0, but a host fills it only from a release that reads it, so
   a user and password sign in still puts the password in the API token field, as every server saved so far has it there.
 
@@ -107,6 +115,15 @@ The layout differs from some sibling plugins on purpose: `plugin.json` and `asse
 - **One call for every account's figures.** The legacy API has no command that returns the configuration or the usage of all
   users at once, so a page of the account listing costs one `CMD_API_SHOW_USER_CONFIG` request per account. The listing is paged
   by the cursor, 50 accounts a page, so the cost of one call is bounded.
+- **Inode figures.** The DirectAdmin documentation lists no inode member for a configuration, a usage report or a package, so the
+  inode figures of the usage and of a package are always empty.
+- **Reseller accounts.** The plugin serves user accounts only. A create or a listing with the reseller level is refused as `Other`
+  and never answered with users. The reseller commands exist, but an account created as a reseller is not in the user list, so
+  every later operation on it would answer "not found" until the presence check also reads the resellers and knows whether the
+  signed in user may list them. That needs a test on a real server first.
+- **Single sign on to a given page.** The SDK names no pages a host may ask for and the plugin has no verified map from them to
+  DirectAdmin pages, so every link opens the landing page.
+- **Pending answers.** The legacy commands answer in the same request and have no job to follow, so no operation answers pending.
 - **Refusal codes.** A refusal arrives as `error`, `text` and `details`, with no code, so `DirectAdminRefusals` reads the English
   sentences and the list under "Assumptions to verify" names that dependency.
 

@@ -39,15 +39,33 @@ public sealed class PluginManifestTests
         Assert.True(manifest.ShowInIntegrations);
     }
 
-    /// <summary>The manifest promises the panel capability and lists a well formed server module, as the host requires.</summary>
+    /// <summary>The manifest promises the panel capability and its two extensions, and lists a well formed server module, as the host requires.</summary>
     [Fact]
-    public void Manifest_DeclaresThePanelCapabilityAndAServerModule()
+    public void Manifest_DeclaresThePanelCapabilitiesAndAServerModule()
     {
         var manifest = Load();
 
-        Assert.Equal(new[] { PluginCapabilities.ProvisioningPanel }, manifest.Capabilities.ToArray());
+        Assert.Equal(
+            new[] { PluginCapabilities.ProvisioningPanel, PluginCapabilities.ProvisioningPanelLogin, PluginCapabilities.ProvisioningPanelPackages },
+            manifest.Capabilities.ToArray());
         Assert.Equal(new[] { "directadmin" }, manifest.ServerModules.ToArray());
         Assert.Empty(PluginServerModules.Validate(manifest.ServerModules));
+    }
+
+    /// <summary>
+    /// Each extension the manifest declares is an interface the provider implements, and each extension the provider
+    /// implements is declared, because the host refuses a declared capability the plugin lacks and never calls an undeclared one.
+    /// </summary>
+    [Fact]
+    public void Manifest_DeclaresEveryPanelExtensionTheProviderImplements()
+    {
+        var declared = Load().Capabilities;
+        var provider = typeof(DirectAdminProvisioningProvider);
+
+        Assert.Equal(declared.Contains(PluginCapabilities.ProvisioningPanelLogin), typeof(IProvisioningPanelLoginPlugin).IsAssignableFrom(provider));
+        Assert.Equal(declared.Contains(PluginCapabilities.ProvisioningPanelPackages), typeof(IProvisioningPanelPackagesPlugin).IsAssignableFrom(provider));
+        Assert.Contains(PluginCapabilities.ProvisioningPanelLogin, declared);
+        Assert.Contains(PluginCapabilities.ProvisioningPanelPackages, declared);
     }
 
     /// <summary>The entry point names the provider class, and that class implements the panel contract.</summary>

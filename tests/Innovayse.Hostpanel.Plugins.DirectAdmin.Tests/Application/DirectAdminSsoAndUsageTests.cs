@@ -71,6 +71,25 @@ public sealed class DirectAdminSsoAndUsageTests
         Assert.Equal(ProviderHarness.Now, result.Usage.ReadAt);
     }
 
+    /// <summary>Usage carries the mailbox, database and domain figures, unlimited as no limit, and no inode figure.</summary>
+    [Fact]
+    public async Task GetUsageAsync_ExistingAccount_ReportsTheCounts()
+    {
+        Harness.Panel.AddAccount("acme01");
+
+        var result = await Harness.Provider.GetUsageAsync(ProviderHarness.Account("acme01"), CancellationToken.None);
+
+        Assert.NotNull(result.Usage);
+        Assert.Equal(3, result.Usage.MailboxesUsed);
+        Assert.Equal(25, result.Usage.MailboxesLimit);
+        Assert.Equal(1, result.Usage.DatabasesUsed);
+        Assert.Null(result.Usage.DatabasesLimit);
+        Assert.Equal(2, result.Usage.DomainsUsed);
+        Assert.Equal(10, result.Usage.DomainsLimit);
+        Assert.Null(result.Usage.InodesUsed);
+        Assert.Null(result.Usage.InodesLimit);
+    }
+
     /// <summary>Usage of an account the panel does not hold is a missing account.</summary>
     [Fact]
     public async Task GetUsageAsync_UnknownAccount_IsNotFound()

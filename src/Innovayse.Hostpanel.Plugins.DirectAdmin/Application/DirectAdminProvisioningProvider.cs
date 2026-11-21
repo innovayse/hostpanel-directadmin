@@ -9,11 +9,15 @@ using Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Infrastructure.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using LoginDetailsResult = Hostpanel.Sdk.Plugins.Results.ValueResult<Hostpanel.Sdk.Plugins.Provisioning.PanelLoginDetails, Hostpanel.Sdk.Plugins.Enums.PanelRefusalReason>;
+using PackageListResult = Hostpanel.Sdk.Plugins.Results.ValueResult<System.Collections.Generic.IReadOnlyList<Hostpanel.Sdk.Plugins.Provisioning.PanelPackageDetails>, Hostpanel.Sdk.Plugins.Enums.PanelRefusalReason>;
 
 namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Application;
 
 /// <summary>
-/// The DirectAdmin control panel as a Hostpanel provisioning plugin (<see cref="IProvisioningPanelPlugin"/>). One
+/// The DirectAdmin control panel as a Hostpanel provisioning plugin (<see cref="IProvisioningPanelPlugin"/>, with the
+/// login details of <see cref="IProvisioningPanelLoginPlugin"/> and the package listing of
+/// <see cref="IProvisioningPanelPackagesPlugin"/>). One
 /// instance serves every DirectAdmin server: each call carries its server, and the plugin keeps no state between calls.
 /// An account's provisioning reference is its DirectAdmin user name, which the host chooses and stores before the first
 /// create, so a repeated create finds the account and answers <see cref="PanelOperationOutcome.AlreadyApplied"/>.
@@ -25,7 +29,7 @@ namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Application;
 /// the server, and sees the accounts that user owns. The panel's own sentences are classified into a
 /// <see cref="PanelRefusalReason"/> and never returned or logged.
 /// </remarks>
-public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, IProvisioningPanelPlugin
+public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, IProvisioningPanelLoginPlugin, IProvisioningPanelPackagesPlugin
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "directadmin";
@@ -70,6 +74,15 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
     /// <inheritdoc/>
     public async Task<PanelCreateResult> CreateAccountAsync(PanelCreateAccountContext context, CancellationToken ct)
     {
+        // The plugin serves user accounts only. A reseller is refused and never created as a user in its place.
+        if (context.Level == PanelAccountLevel.Reseller)
+        {
+            Logger.LogWarning(
+                "DirectAdmin create for service {ServiceId} was refused before any request: reseller accounts are not supported.",
+                context.Service.ServiceId);
+            return PanelCreateResult.Refused(PanelRefusalReason.Other);
+        }
+
         var username = context.Username;
         if (!DirectAdminUsernames.IsValid(username))
         {
@@ -283,14 +296,85 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
                     return PanelUsageResult.Refused(measuring);
                 }
 
+                // DirectAdmin reports no inode figure, so the inode members stay empty.
                 return PanelUsageResult.Read(new PanelUsage(
-                    used.Value.DiskUsedBytes,
-                    limits.Value.DiskLimitBytes,
-                    used.Value.BandwidthUsedBytes,
-                    limits.Value.BandwidthLimitBytes,
-                    _time.GetUtcNow()));
+                    used.Value.DiskBytes,
+                    limits.Value.Limits.DiskBytes,
+                    used.Value.BandwidthBytes,
+                    limits.Value.Limits.BandwidthBytes,
+                    _time.GetUtcNow())
+                {
+                    MailboxesUsed = used.Value.Mailboxes,
+                    MailboxesLimit = limits.Value.Limits.Mailboxes,
+                    DatabasesUsed = used.Value.Databases,
+                    DatabasesLimit = limits.Value.Limits.Databases,
+                    DomainsUsed = used.Value.Domains,
+                    DomainsLimit = limits.Value.Limits.Domains,
+                });
             },
             ct);
+    }
+
+    /// <inheritdoc/>
+    public Task<LoginDetailsResult> GetLoginDetailsAsync(PanelAccountContext context, CancellationToken ct)
+    {
+        return OnAccountAsync(
+            context.Server,
+            context.Service,
+            LoginDetailsResult.Refused,
+            LoginDetailsResult.NotFound(),
+            async (api, username) =>
+            {
+                var user = await api.GetUserAsync(username, ct);
+                if (user.Refusal is { } reading)
+                {
+                    return LoginDetailsResult.Refused(reading);
+                }
+
+                // DirectAdmin never reveals a stored password, so the details carry none. The sign in page is the
+                // panel's own address, which holds no credential.
+                return LoginDetailsResult.Done(new PanelLoginDetails(username, null, user.Value.Domain, user.Value.IpAddress, api.ControlPanelUrl));
+            },
+            ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<PackageListResult> ListPackagesAsync(PanelListPackagesContext context, CancellationToken ct)
+    {
+        var api = ApiFor(context.Server);
+        if (api is null)
+        {
+            return PackageListResult.Refused(PanelRefusalReason.AccessDenied);
+        }
+
+        var names = await api.ListPackagesAsync(ct);
+        if (names.Refusal is { } listing)
+        {
+            return PackageListResult.Refused(listing);
+        }
+
+        var packages = new List<PanelPackageDetails>(names.Value.Count);
+        foreach (var name in names.Value)
+        {
+            var limits = await api.GetPackageAsync(name, ct);
+            if (limits.Refusal is { } reading)
+            {
+                // A listing that misses a package would hide it from the admin, so any refusal refuses the whole listing.
+                return PackageListResult.Refused(reading);
+            }
+
+            // DirectAdmin reports no inode figure for a package, so the inode limit is empty.
+            packages.Add(new PanelPackageDetails(
+                name,
+                limits.Value.DiskBytes,
+                limits.Value.BandwidthBytes,
+                null,
+                limits.Value.Mailboxes,
+                limits.Value.Databases,
+                limits.Value.Domains));
+        }
+
+        return PackageListResult.Done(packages);
     }
 
     /// <inheritdoc/>
@@ -332,6 +416,12 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
     /// <inheritdoc/>
     public async Task<PanelAccountListResult> ListAccountsAsync(PanelListAccountsContext context, CancellationToken ct)
     {
+        // The plugin serves user accounts only; it never lists users as if they were the resellers that were asked for.
+        if (context.Level == PanelAccountLevel.Reseller)
+        {
+            return PanelAccountListResult.Refused(PanelRefusalReason.Other);
+        }
+
         var api = ApiFor(context.Server);
         if (api is null)
         {
