@@ -39,6 +39,16 @@ public sealed class DirectAdminEndpointTests
         Assert.Equal("http://da.example.test:8443/", endpoint.BaseAddress.ToString());
     }
 
+    /// <summary>An IPv6 literal is written in brackets, the way the SDK builds the address of a server.</summary>
+    [Fact]
+    public void TryCreate_Ipv6Host_IsBracketed()
+    {
+        var endpoint = DirectAdminEndpoint.TryCreate(Server(hostname: "2001:db8::1"));
+
+        Assert.NotNull(endpoint);
+        Assert.Equal("https://[2001:db8::1]:2222/", endpoint.BaseAddress.ToString());
+    }
+
     /// <summary>A missing user, a blank token, an unusable host name or a port out of range gives no endpoint.</summary>
     [Fact]
     public void TryCreate_UnusableServer_ReturnsNull()
@@ -46,6 +56,10 @@ public sealed class DirectAdminEndpointTests
         Assert.Null(DirectAdminEndpoint.TryCreate(Server(username: null)));
         Assert.Null(DirectAdminEndpoint.TryCreate(Server(token: " ")));
         Assert.Null(DirectAdminEndpoint.TryCreate(Server(hostname: "bad host/name")));
+        Assert.Null(DirectAdminEndpoint.TryCreate(Server(hostname: "da.example.test%2e")));
+        Assert.Null(DirectAdminEndpoint.TryCreate(Server(hostname: "da.example.test\t")));
+        Assert.Null(DirectAdminEndpoint.TryCreate(Server(hostname: "user@da.example.test")));
+        Assert.Null(DirectAdminEndpoint.TryCreate(Server(hostname: "da.example.test?x=1")));
         Assert.Null(DirectAdminEndpoint.TryCreate(Server(port: 0)));
         Assert.Null(DirectAdminEndpoint.TryCreate(Server(port: 70000)));
     }
