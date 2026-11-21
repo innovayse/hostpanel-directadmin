@@ -64,8 +64,8 @@ public sealed class PluginManifestTests
 
         Assert.Equal(declared.Contains(PluginCapabilities.ProvisioningPanelLogin), typeof(IProvisioningPanelLoginPlugin).IsAssignableFrom(provider));
         Assert.Equal(declared.Contains(PluginCapabilities.ProvisioningPanelPackages), typeof(IProvisioningPanelPackagesPlugin).IsAssignableFrom(provider));
-        Assert.True(declared.Contains(PluginCapabilities.ProvisioningPanelLogin));
-        Assert.True(declared.Contains(PluginCapabilities.ProvisioningPanelPackages));
+        Assert.Contains(PluginCapabilities.ProvisioningPanelLogin, declared);
+        Assert.Contains(PluginCapabilities.ProvisioningPanelPackages, declared);
     }
 
     /// <summary>The entry point names the provider class, and that class implements the panel contract.</summary>
