@@ -6,6 +6,26 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-21
+
+### Added
+
+- Login details: the host can read the user name, the domain, the address assigned to the account and the panel's sign in
+  page of an account. The password is always empty, because DirectAdmin never reveals a stored password. The plugin declares
+  the capability `provisioningPanelLogin`.
+- Package listing: the host can list the packages of a server with their disk and traffic limits in bytes and their mailbox,
+  database and domain limits. A refusal of any request refuses the whole listing. The plugin declares the capability
+  `provisioningPanelPackages`.
+- Usage now also reports the mailboxes, databases and domains, used and limit. DirectAdmin documents no inode figure, so the
+  inode figures stay empty.
+
+### Changed
+
+- A create or a listing with the reseller level is refused as `Other` before any request. Until now the level was ignored and
+  a reseller create made an ordinary user.
+- The account figures are one record shared by the configuration, the usage report and the package listing, read by one
+  function, instead of two records read in two places.
+
 ## [1.2.0] - 2026-11-21
 
 ### Changed
