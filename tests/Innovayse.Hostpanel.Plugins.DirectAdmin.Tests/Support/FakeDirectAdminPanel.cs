@@ -49,6 +49,12 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
     /// <summary>Gets or sets a status every request is answered with before it is looked at; <see langword="null"/> answers normally.</summary>
     public HttpStatusCode? ForcedStatus { get; set; }
 
+    /// <summary>Gets or sets the sentence the login key command is refused with; <see langword="null"/> issues keys normally.</summary>
+    public string? RefuseLoginKeyWith { get; set; }
+
+    /// <summary>Gets or sets the address the login key command answers with; <see langword="null"/> answers <see cref="LoginUrl"/>, an empty text answers no address.</summary>
+    public string? LoginKeyAddress { get; set; }
+
     /// <summary>Gets or sets a body every request is answered with before it is looked at; <see langword="null"/> answers normally.</summary>
     public string? ForcedBody { get; set; }
 
@@ -355,7 +361,12 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
             return Failed("Unable to create the key", "User does not exist");
         }
 
-        return Ok(("url", LoginUrl));
+        if (RefuseLoginKeyWith is not null)
+        {
+            return Failed("Unable to create the key", RefuseLoginKeyWith);
+        }
+
+        return LoginKeyAddress is { Length: 0 } ? Ok() : Ok(("url", LoginKeyAddress ?? LoginUrl));
     }
 
     /// <summary>Tells whether a decoded credential is the reseller's, signing in as itself or acting as another user.</summary>

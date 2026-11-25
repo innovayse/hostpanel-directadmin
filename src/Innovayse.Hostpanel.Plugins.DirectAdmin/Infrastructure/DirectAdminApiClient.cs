@@ -214,7 +214,6 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     }
 
     /// <inheritdoc/>
-    /// <exception cref="DirectAdminApiException">The panel accepted the key but gave no usable sign in address.</exception>
     public Task<DirectAdminResult<string>> CreateLoginUrlAsync(string username, CancellationToken ct)
     {
         // The key is created as the account itself (reseller|user), so the address signs in to that account only.
@@ -234,7 +233,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
             ],
             [username, name, secret],
             username);
-        return QueryAsync(call, ReadLoginUrl, ct);
+        return ReadAsync(call, ReadLoginUrl, ct);
     }
 
     /// <summary>Builds one argument.</summary>
@@ -264,19 +263,19 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
 
     /// <summary>Reads the sign in address out of the answer to the key command.</summary>
     /// <param name="reply">The answer, which carries no error.</param>
-    /// <returns>The absolute http or https address.</returns>
-    /// <exception cref="DirectAdminApiException">The answer holds no usable address.</exception>
-    private static string ReadLoginUrl(DirectAdminReplyWire reply)
+    /// <returns>The absolute http or https address, or a refusal when the answer holds none.</returns>
+    private DirectAdminResult<string> ReadLoginUrl(DirectAdminReplyWire reply)
     {
         var url = reply.Field(DirectAdminFields.Url);
         var usable = Uri.TryCreate(url, UriKind.Absolute, out var address)
             && (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp);
         if (!usable || url is null)
         {
-            throw new DirectAdminApiException(DirectAdminCommands.LoginKeys, (int)HttpStatusCode.OK, "the answer holds no usable sign in address");
+            _logger.LogWarning("DirectAdmin {Command} answered no usable sign in address.", DirectAdminCommands.LoginKeys);
+            return DirectAdminResult<string>.Refuse(PanelRefusalReason.Other);
         }
 
-        return url;
+        return DirectAdminResult<string>.Ok(url);
     }
 
     /// <summary>Sends a command that returns nothing and turns the answer into accepted or a classified refusal.</summary>
@@ -300,7 +299,22 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     /// <param name="read">Reads the value from an answer that carries no error.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The value, or the reason the panel refused.</returns>
-    private async Task<DirectAdminResult<T>> QueryAsync<T>(DirectAdminCall call, Func<DirectAdminReplyWire, T> read, CancellationToken ct)
+    private Task<DirectAdminResult<T>> QueryAsync<T>(DirectAdminCall call, Func<DirectAdminReplyWire, T> read, CancellationToken ct)
+        where T : class
+    {
+        return ReadAsync(call, reply => DirectAdminResult<T>.Ok(read(reply)), ct);
+    }
+
+    /// <summary>
+    /// Sends a command that returns a value and turns the answer into what <paramref name="read"/> makes of it, or into a
+    /// classified refusal when the panel reported an error. The reader may refuse too, for an answer that has no usable value.
+    /// </summary>
+    /// <typeparam name="T">The kind of value.</typeparam>
+    /// <param name="call">The command.</param>
+    /// <param name="read">Reads the value, or a refusal, from an answer that carries no error.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The value, or the reason the panel refused.</returns>
+    private async Task<DirectAdminResult<T>> ReadAsync<T>(DirectAdminCall call, Func<DirectAdminReplyWire, DirectAdminResult<T>> read, CancellationToken ct)
         where T : class
     {
         var sent = await SendAsync(call, ct);
@@ -309,7 +323,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
             return DirectAdminResult<T>.Refuse(denied);
         }
 
-        return sent.Value.Failed ? DirectAdminResult<T>.Refuse(Classify(sent.Value, call)) : DirectAdminResult<T>.Ok(read(sent.Value));
+        return sent.Value.Failed ? DirectAdminResult<T>.Refuse(Classify(sent.Value, call)) : read(sent.Value);
     }
 
     /// <summary>Picks the refusal reason for an answer that carries an error.</summary>

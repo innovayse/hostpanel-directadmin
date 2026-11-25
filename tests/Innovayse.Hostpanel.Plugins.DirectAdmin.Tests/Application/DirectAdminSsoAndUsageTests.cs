@@ -1,3 +1,4 @@
+using System.Net;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Provisioning;
 using Innovayse.Hostpanel.Plugins.DirectAdmin.Tests.Support;
@@ -52,6 +53,71 @@ public sealed class DirectAdminSsoAndUsageTests
 
         Assert.Equal(PanelOperationOutcome.NotFound, result.Outcome);
         Assert.Equal(0, Harness.Panel.Count("CMD_API_LOGIN_KEYS"));
+    }
+
+    /// <summary>A key the panel refuses for lack of permission is an access refusal, and nothing of the sentence is kept.</summary>
+    [Fact]
+    public async Task CreateSsoLinkAsync_KeyRefusedForPermission_IsAccessDenied()
+    {
+        Harness.Panel.AddAccount("acme01");
+        Harness.Panel.RefuseLoginKeyWith = "You do not have permission to create login keys";
+
+        var result = await Harness.Provider.CreateSsoLinkAsync(
+            new PanelSsoContext(ProviderHarness.Server(), ProviderHarness.Service("acme01"), null),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Refused, result.Outcome);
+        Assert.Equal(PanelRefusalReason.AccessDenied, result.Reason);
+        Assert.DoesNotContain("permission", result.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A rejected credential (HTTP 403) is an access refusal, not a thrown fault.</summary>
+    [Fact]
+    public async Task CreateSsoLinkAsync_PanelAnswers403_IsAccessDenied()
+    {
+        Harness.Panel.AddAccount("acme01");
+        Harness.Panel.ForcedStatus = HttpStatusCode.Forbidden;
+
+        var result = await Harness.Provider.CreateSsoLinkAsync(
+            new PanelSsoContext(ProviderHarness.Server(), ProviderHarness.Service("acme01"), null),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Refused, result.Outcome);
+        Assert.Equal(PanelRefusalReason.AccessDenied, result.Reason);
+    }
+
+    /// <summary>A key the panel refuses with a sentence the plugin does not know is a refusal for another reason.</summary>
+    [Fact]
+    public async Task CreateSsoLinkAsync_KeyRefusedUnknownSentence_IsOther()
+    {
+        Harness.Panel.AddAccount("acme01");
+        Harness.Panel.RefuseLoginKeyWith = "Something went wrong";
+
+        var result = await Harness.Provider.CreateSsoLinkAsync(
+            new PanelSsoContext(ProviderHarness.Server(), ProviderHarness.Service("acme01"), null),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Refused, result.Outcome);
+        Assert.Equal(PanelRefusalReason.Other, result.Reason);
+    }
+
+    /// <summary>An answer with no address is a refusal, not a thrown fault, and the client is sent nowhere.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("not an address")]
+    [InlineData("ftp://da.example.test/login")]
+    public async Task CreateSsoLinkAsync_NoUsableAddress_IsRefusedAsOther(string address)
+    {
+        Harness.Panel.AddAccount("acme01");
+        Harness.Panel.LoginKeyAddress = address;
+
+        var result = await Harness.Provider.CreateSsoLinkAsync(
+            new PanelSsoContext(ProviderHarness.Server(), ProviderHarness.Service("acme01"), null),
+            CancellationToken.None);
+
+        Assert.Equal(PanelOperationOutcome.Refused, result.Outcome);
+        Assert.Equal(PanelRefusalReason.Other, result.Reason);
+        Assert.Null(result.Url);
     }
 
     /// <summary>Usage combines what is used with the quotas, in bytes, and stamps the moment it was read.</summary>
