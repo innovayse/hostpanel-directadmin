@@ -180,13 +180,15 @@ public sealed class DirectAdminApiClientTests
         Assert.Equal(FakeDirectAdminPanel.LoginUrl, link.Value);
     }
 
-    /// <summary>An accepted key without a usable address is an unknown outcome, and the address is never invented.</summary>
+    /// <summary>An accepted key without a usable address is a refusal for another reason, and the address is never invented.</summary>
     [Fact]
-    public async Task CreateLoginUrlAsync_NoAddressInTheAnswer_Throws()
+    public async Task CreateLoginUrlAsync_NoAddressInTheAnswer_RefusesAsOther()
     {
         _panel.AddAccount("acme01");
         _panel.ForcedBody = """{"error":"0","text":"Key created"}""";
 
-        await Assert.ThrowsAsync<DirectAdminApiException>(() => Client().CreateLoginUrlAsync("acme01", CancellationToken.None));
+        var link = await Client().CreateLoginUrlAsync("acme01", CancellationToken.None);
+
+        Assert.Equal(PanelRefusalReason.Other, link.Refusal);
     }
 }
