@@ -6,6 +6,23 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-11-25
+
+### Fixed
+
+- A one time sign in key whose answer holds no usable address no longer ends in an exception that the host answers with a
+  gateway error. It is a refusal with the reason `Other`, and the plugin logs that the answer held no address, without the answer.
+- The tests now cover a key refused for lack of permission (`AccessDenied`), a key the panel rejects with HTTP 403
+  (`AccessDenied`), a refusal in words the plugin does not know (`Other`) and an answer with no address, an unparseable
+  address or an address that is not http or https.
+- `minHostVersion` is now 0.9.0. The 1.3.0 entry named 0.8.0, but that host ships Hostpanel.Sdk 3.10.0, and a host refuses a
+  plugin built on a newer SDK than its own, so 0.9.0 is the first host release that can load this plugin.
+
+### Notes
+
+- The plugin checks only that the address is an absolute http or https address. That the address is https and on the
+  server's own host is enforced once by the host for every panel plugin, so the plugin does not repeat it.
+
 ## [1.3.0] - 2026-11-21
 
 ### Added
