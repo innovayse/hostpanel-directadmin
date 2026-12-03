@@ -9,6 +9,12 @@ public static class DirectAdminCommands
     /// <summary>Lists the users the credentials own.</summary>
     public const string ShowUsers = "CMD_API_SHOW_USERS";
 
+    /// <summary>Lists the resellers the credentials own.</summary>
+    public const string ShowResellers = "CMD_API_SHOW_RESELLERS";
+
+    /// <summary>Creates a reseller.</summary>
+    public const string AccountReseller = "CMD_API_ACCOUNT_RESELLER";
+
     /// <summary>Lists the user packages the credentials may use.</summary>
     public const string ShowPackages = "CMD_API_PACKAGES_USER";
 

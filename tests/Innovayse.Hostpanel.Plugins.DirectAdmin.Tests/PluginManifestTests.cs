@@ -46,7 +46,14 @@ public sealed class PluginManifestTests
         var manifest = Load();
 
         Assert.Equal(
-            new[] { PluginCapabilities.ProvisioningPanel, PluginCapabilities.ProvisioningPanelLogin, PluginCapabilities.ProvisioningPanelPackages },
+            new[]
+            {
+                PluginCapabilities.ProvisioningPanel,
+                PluginCapabilities.ProvisioningPanelLogin,
+                PluginCapabilities.ProvisioningPanelPackages,
+                PluginCapabilities.ProvisioningPanelAccountRules,
+                PluginCapabilities.ProvisioningPanelReseller,
+            },
             manifest.Capabilities.ToArray());
         Assert.Equal(new[] { "directadmin" }, manifest.ServerModules.ToArray());
         Assert.Empty(PluginServerModules.Validate(manifest.ServerModules));
@@ -64,6 +71,10 @@ public sealed class PluginManifestTests
 
         Assert.Equal(declared.Contains(PluginCapabilities.ProvisioningPanelLogin), typeof(IProvisioningPanelLoginPlugin).IsAssignableFrom(provider));
         Assert.Equal(declared.Contains(PluginCapabilities.ProvisioningPanelPackages), typeof(IProvisioningPanelPackagesPlugin).IsAssignableFrom(provider));
+        Assert.Equal(declared.Contains(PluginCapabilities.ProvisioningPanelAccountRules), typeof(IProvisioningPanelAccountRulesPlugin).IsAssignableFrom(provider));
+        Assert.Equal(declared.Contains(PluginCapabilities.ProvisioningPanelReseller), typeof(IProvisioningPanelResellerPlugin).IsAssignableFrom(provider));
+        Assert.Contains(PluginCapabilities.ProvisioningPanelAccountRules, declared);
+        Assert.Contains(PluginCapabilities.ProvisioningPanelReseller, declared);
         Assert.Contains(PluginCapabilities.ProvisioningPanelLogin, declared);
         Assert.Contains(PluginCapabilities.ProvisioningPanelPackages, declared);
     }
@@ -114,12 +125,23 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The plugin builds the server address with <c>PanelServerAddress</c> (SDK 3.11.0), so it needs a host of 0.9.0 or
-    /// later, the first release that ships SDK 3.11.0. On an older host the call fails with a missing type error.
+    /// The plugin declares the reseller and account rules capabilities and reads <c>PanelSsoContext.TargetPath</c> and
+    /// <c>PanelServerConnection.Password</c>, which are in Hostpanel.Sdk 3.19.0, so it needs a host of 0.12.0 or later, the first
+    /// release that ships that SDK. An older host refuses a plugin built on a newer SDK than its own.
     /// </summary>
     [Fact]
     public void Manifest_MinHostVersion_IsTheFirstHostThatShipsTheSdkMembersTheCodeCalls()
     {
-        Assert.Equal("0.9.0", Load().MinHostVersion);
+        Assert.Equal("0.12.0", Load().MinHostVersion);
+    }
+
+    /// <summary>The manifest names the SDK package version the plugin was built against, the one pinned in the project.</summary>
+    [Fact]
+    public void Manifest_SdkPackageVersion_IsTheOnePinnedInTheProject()
+    {
+        Assert.Equal("3.19.0", Load().SdkPackageVersion);
+        var sdk = typeof(DirectAdminProvisioningProvider).Assembly.GetReferencedAssemblies().Single(name => name.Name == "Hostpanel.Sdk");
+        Assert.Equal(3, sdk.Version!.Major);
+        Assert.Equal(19, sdk.Version.Minor);
     }
 }

@@ -9,7 +9,16 @@ namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Domain;
 /// <param name="Email">The contact address of the account.</param>
 /// <param name="Domain">The primary domain of the account.</param>
 /// <param name="PackageName">The package to create the account on, as DirectAdmin names it.</param>
-public sealed record DirectAdminNewUser(string Username, string Password, string Email, string Domain, string PackageName)
+/// <param name="IpAddress">The address to give the account, or <see langword="null"/> to let the panel pick a free one. Ignored for a reseller.</param>
+/// <param name="IsReseller"><see langword="true"/> to create a reseller account, <see langword="false"/> for an ordinary user.</param>
+public sealed record DirectAdminNewUser(
+    string Username,
+    string Password,
+    string Email,
+    string Domain,
+    string PackageName,
+    string? IpAddress = null,
+    bool IsReseller = false)
 {
     /// <summary>Prints the record without its password, so the generated <c>ToString</c> never reveals it.</summary>
     /// <param name="builder">The builder the generated <c>ToString</c> is assembling.</param>
@@ -21,6 +30,8 @@ public sealed record DirectAdminNewUser(string Username, string Password, string
         builder.Append(", Email = ").Append(Email);
         builder.Append(", Domain = ").Append(Domain);
         builder.Append(", PackageName = ").Append(PackageName);
+        builder.Append(", IpAddress = ").Append(IpAddress);
+        builder.Append(", IsReseller = ").Append(IsReseller);
         return true;
     }
 }

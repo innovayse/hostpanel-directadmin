@@ -38,12 +38,37 @@ public sealed class DirectAdminEndpoint
     /// <summary>Gets the DirectAdmin user the requests are made as.</summary>
     public string Username { get; }
 
+    /// <summary>Tells whether the server carries the two credentials the plugin signs in with.</summary>
+    /// <param name="server">The server the host saved.</param>
+    /// <returns><see langword="true"/> when a user name and a login key or password are saved.</returns>
+    public static bool HasCredentials(PanelServerConnection server)
+    {
+        return !string.IsNullOrWhiteSpace(server.Username) && SecretOf(server) is not null;
+    }
+
+    /// <summary>
+    /// Picks the secret of a server: the API token (a login key, the recommended credential) and, when none is saved, the
+    /// password member a host that fills it provides.
+    /// </summary>
+    /// <param name="server">The server the host saved.</param>
+    /// <returns>The secret, or <see langword="null"/> when neither member holds one.</returns>
+    private static string? SecretOf(PanelServerConnection server)
+    {
+        if (!string.IsNullOrWhiteSpace(server.ApiToken))
+        {
+            return server.ApiToken;
+        }
+
+        return string.IsNullOrWhiteSpace(server.Password) ? null : server.Password;
+    }
+
     /// <summary>Builds the endpoint of a server the host saved.</summary>
-    /// <param name="server">The server: host name, optional port, the HTTPS setting, the user and the API token that holds the login key or password.</param>
+    /// <param name="server">The server: host name, optional port, the HTTPS setting, the user and the API token (or the password member) that holds the login key or password.</param>
     /// <returns>The endpoint, or <see langword="null"/> when the host name, the port, the user or the token cannot be used.</returns>
     public static DirectAdminEndpoint? TryCreate(PanelServerConnection server)
     {
-        if (string.IsNullOrWhiteSpace(server.Username) || string.IsNullOrWhiteSpace(server.ApiToken))
+        var secret = SecretOf(server);
+        if (string.IsNullOrWhiteSpace(server.Username) || secret is null)
         {
             return null;
         }
@@ -59,7 +84,7 @@ public sealed class DirectAdminEndpoint
             return null;
         }
 
-        return new DirectAdminEndpoint(baseAddress, server.Username, server.ApiToken);
+        return new DirectAdminEndpoint(baseAddress, server.Username, secret);
     }
 
     /// <summary>Builds the address of a command.</summary>

@@ -12,6 +12,9 @@ internal sealed class FakeAccount
     /// <summary>Gets or sets a value telling whether the account is suspended.</summary>
     public bool Suspended { get; set; }
 
+    /// <summary>Gets or sets a value telling whether the account is a reseller.</summary>
+    public bool IsReseller { get; set; }
+
     /// <summary>Gets or sets the password last set for the account.</summary>
     public string Password { get; set; } = string.Empty;
 

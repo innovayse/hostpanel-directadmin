@@ -67,6 +67,9 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
     /// <summary>Gets or sets the sentence the user listing is refused with; <see langword="null"/> lets it through.</summary>
     public string? RefuseListWith { get; set; }
 
+    /// <summary>Gets or sets the sentence the reseller listing is refused with; <see langword="null"/> lets it through.</summary>
+    public string? RefuseResellerListWith { get; set; }
+
     /// <summary>Gets the user names whose configuration read removes the account and fails, as when it is deleted between a listing and the read.</summary>
     public HashSet<string> VanishWhenRead { get; } = new(StringComparer.Ordinal);
 
@@ -79,9 +82,10 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
     /// <param name="package">The package the account is on.</param>
     /// <param name="suspended">Whether the account starts suspended.</param>
     /// <returns>The account, so a test can adjust it.</returns>
-    public FakeAccount AddAccount(string username, string domain = "example.test", string package = "starter", bool suspended = false)
+    /// <param name="reseller">Whether the account is a reseller.</param>
+    public FakeAccount AddAccount(string username, string domain = "example.test", string package = "starter", bool suspended = false, bool reseller = false)
     {
-        var account = new FakeAccount { Domain = domain, Package = package, Suspended = suspended };
+        var account = new FakeAccount { Domain = domain, Package = package, Suspended = suspended, IsReseller = reseller };
         _accounts[username] = account;
         return account;
     }
@@ -166,7 +170,14 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
                     return Failed("Unable to list users", RefuseListWith);
                 }
 
-                return Json(new Dictionary<string, object> { ["list"] = _accounts.Keys.ToArray() });
+                return Json(new Dictionary<string, object> { ["list"] = _accounts.Where(pair => !pair.Value.IsReseller).Select(pair => pair.Key).ToArray() });
+            case "CMD_API_SHOW_RESELLERS":
+                if (RefuseResellerListWith is not null)
+                {
+                    return Failed("Unable to list resellers", RefuseResellerListWith);
+                }
+
+                return Json(new Dictionary<string, object> { ["list"] = _accounts.Where(pair => pair.Value.IsReseller).Select(pair => pair.Key).ToArray() });
             case "CMD_API_PACKAGES_USER":
                 return request.Query.TryGetValue("package", out var package) ? ShowPackage(package) : Json(new Dictionary<string, object> { ["list"] = Packages.ToArray() });
             case "CMD_API_SHOW_USER_CONFIG":
@@ -174,7 +185,9 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
             case "CMD_API_SHOW_USER_USAGE":
                 return ShowUsage(request.Query["user"]);
             case "CMD_API_ACCOUNT_USER":
-                return Create(request.Form);
+                return Create(request.Form, false);
+            case "CMD_API_ACCOUNT_RESELLER":
+                return Create(request.Form, true);
             case "CMD_API_SELECT_USERS":
                 return Select(request.Form);
             case "CMD_API_MODIFY_USER":
@@ -266,13 +279,14 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
 
     /// <summary>Creates a user.</summary>
     /// <param name="form">The form of the create command.</param>
+    /// <param name="reseller">Whether the command creates a reseller.</param>
     /// <returns>The answer.</returns>
-    private HttpResponseMessage Create(IReadOnlyDictionary<string, string> form)
+    private HttpResponseMessage Create(IReadOnlyDictionary<string, string> form, bool reseller)
     {
         var username = form["username"];
         if (CreateAppliesButFails)
         {
-            _accounts[username] = new FakeAccount { Domain = form["domain"], Package = form["package"], Password = form["passwd"] };
+            _accounts[username] = NewAccount(form, reseller);
             return Failed("Unable to create user", "Connection lost");
         }
 
@@ -286,8 +300,23 @@ internal sealed class FakeDirectAdminPanel : HttpMessageHandler
             return Failed("Unable to create user", "User already exists");
         }
 
-        _accounts[username] = new FakeAccount { Domain = form["domain"], Package = form["package"], Password = form["passwd"] };
+        _accounts[username] = NewAccount(form, reseller);
         return Ok(("text", "User Created"));
+    }
+
+    /// <summary>Builds the account a create command makes.</summary>
+    /// <param name="form">The form of the create command.</param>
+    /// <param name="reseller">Whether the account is a reseller.</param>
+    /// <returns>The account; it holds the address the form named unless the form said <c>assign</c>.</returns>
+    private static FakeAccount NewAccount(IReadOnlyDictionary<string, string> form, bool reseller)
+    {
+        var account = new FakeAccount { Domain = form["domain"], Package = form["package"], Password = form["passwd"], IsReseller = reseller };
+        if (form["ip"] != "assign")
+        {
+            account.Ip = form["ip"];
+        }
+
+        return account;
     }
 
     /// <summary>Suspends, unsuspends (a toggle, like the real command) or deletes the selected user.</summary>

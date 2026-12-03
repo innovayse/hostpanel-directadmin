@@ -6,6 +6,35 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-03
+
+### Added
+
+- Reseller accounts: the plugin implements `IProvisioningPanelResellerPlugin` (capability `provisioningPanelReseller`). A create at the
+  reseller level or through `CreateResellerAsync` uses `CMD_API_ACCOUNT_RESELLER`, idempotent on the user name; a name held by the
+  other kind of account is refused as `Other` and left alone. Listing resellers reads `CMD_API_SHOW_RESELLERS`, in pages of 50.
+- Account name rules: the plugin implements `IProvisioningPanelAccountRulesPlugin` (capability `provisioningPanelAccountRules`), so
+  the host refuses a user name or a domain the panel would refuse when an operator saves it, with no request to the panel.
+- The product option `ip` chooses the address of a new user account (`assign`, the default, or an IPv4 or IPv6 address); anything
+  else is refused as `Other` before any request.
+- Single sign on honours `PanelSsoContext.TargetPath` as the key's `redirect-url` when it is a plain path of the panel; any other
+  target opens the landing page.
+- The connection test answers `CredentialsMissing` for a server without a user or a secret.
+- A server whose secret is in the password member of the connection (and not in the API token) is served; the token wins when both are saved.
+
+### Changed
+
+- The plugin is built on Hostpanel.Sdk 3.19.0 and `minHostVersion` is 0.12.0, the first host release that ships it. `plugin.json`
+  names `sdkPackageVersion` 3.19.0.
+- An operation on an account reads that account by name instead of listing every user of the reseller first. The list is read only
+  when that read is refused, to tell a missing account from one that cannot be read, and the configuration read that finds the
+  account is the one the operation uses, so a suspend or a usage read costs one read less.
+
+### Notes
+
+- The panel version stays unreported: the DirectAdmin documentation lists no command that returns it.
+- The licence stays proprietary: `LICENSE`, `plugin.json` and the README agree.
+
 ## [1.3.1] - 2026-11-25
 
 ### Fixed
