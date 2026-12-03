@@ -172,7 +172,7 @@ public sealed class DirectAdminApiClientTests
     {
         _panel.AddAccount("acme01");
 
-        var link = await Client().CreateLoginUrlAsync("acme01", CancellationToken.None);
+        var link = await Client().CreateLoginUrlAsync("acme01", null, CancellationToken.None);
 
         var request = Assert.Single(_panel.Requests);
         Assert.Equal(FakeDirectAdminPanel.ResellerName + "|acme01:" + FakeDirectAdminPanel.ResellerSecret, request.Credentials);
@@ -187,7 +187,7 @@ public sealed class DirectAdminApiClientTests
         _panel.AddAccount("acme01");
         _panel.ForcedBody = """{"error":"0","text":"Key created"}""";
 
-        var link = await Client().CreateLoginUrlAsync("acme01", CancellationToken.None);
+        var link = await Client().CreateLoginUrlAsync("acme01", null, CancellationToken.None);
 
         Assert.Equal(PanelRefusalReason.Other, link.Refusal);
     }
