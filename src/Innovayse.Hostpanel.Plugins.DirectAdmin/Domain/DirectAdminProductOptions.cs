@@ -36,7 +36,7 @@ public static class DirectAdminProductOptions
         // IPAddress.TryParse also accepts short forms such as "1" or "127.1"; only a full address is a server address.
         if (!IPAddress.TryParse(text, out var parsed)
             || parsed.AddressFamily is not (AddressFamily.InterNetwork or AddressFamily.InterNetworkV6)
-            || parsed.ScopeId != 0
+            || (parsed.AddressFamily == AddressFamily.InterNetworkV6 && parsed.ScopeId != 0)
             || (parsed.AddressFamily == AddressFamily.InterNetwork && text.Count(character => character == '.') != 3))
         {
             return false;
