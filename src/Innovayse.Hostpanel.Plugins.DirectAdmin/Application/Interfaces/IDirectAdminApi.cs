@@ -22,6 +22,11 @@ public interface IDirectAdminApi
     /// <returns>The user names, in the order the panel gave them, or a refusal.</returns>
     Task<DirectAdminResult<IReadOnlyList<string>>> ListUsersAsync(CancellationToken ct);
 
+    /// <summary>Lists the user names of the reseller accounts the credentials own.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The user names, in the order the panel gave them, or a refusal.</returns>
+    Task<DirectAdminResult<IReadOnlyList<string>>> ListResellersAsync(CancellationToken ct);
+
     /// <summary>Lists the names of the packages the credentials may create accounts on.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The package names, or a refusal.</returns>
@@ -45,7 +50,7 @@ public interface IDirectAdminApi
     /// <returns>The usage, or a refusal.</returns>
     Task<DirectAdminResult<DirectAdminFigures>> GetUsageAsync(string username, CancellationToken ct);
 
-    /// <summary>Creates a user account.</summary>
+    /// <summary>Creates a user account, or a reseller account when the record says so.</summary>
     /// <param name="user">The account to create.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Accepted, or the reason the panel refused.</returns>
@@ -80,7 +85,8 @@ public interface IDirectAdminApi
 
     /// <summary>Asks the panel for a one time address that signs in as the account.</summary>
     /// <param name="username">The user name of the account.</param>
+    /// <param name="targetPath">The page of the panel the address opens on, already checked, or <see langword="null"/> for the landing page.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The absolute address, which is a secret, or a refusal.</returns>
-    Task<DirectAdminResult<string>> CreateLoginUrlAsync(string username, CancellationToken ct);
+    Task<DirectAdminResult<string>> CreateLoginUrlAsync(string username, string? targetPath, CancellationToken ct);
 }

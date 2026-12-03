@@ -80,6 +80,12 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     }
 
     /// <inheritdoc/>
+    public Task<DirectAdminResult<IReadOnlyList<string>>> ListResellersAsync(CancellationToken ct)
+    {
+        return QueryAsync(new DirectAdminCall(HttpMethod.Get, DirectAdminCommands.ShowResellers, [], []), reply => reply.List, ct);
+    }
+
+    /// <inheritdoc/>
     public Task<DirectAdminResult<IReadOnlyList<string>>> ListPackagesAsync(CancellationToken ct)
     {
         return QueryAsync(new DirectAdminCall(HttpMethod.Get, DirectAdminCommands.ShowPackages, [], []), reply => reply.List, ct);
@@ -132,7 +138,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
         return CommandAsync(
             new DirectAdminCall(
                 HttpMethod.Post,
-                DirectAdminCommands.AccountUser,
+                user.IsReseller ? DirectAdminCommands.AccountReseller : DirectAdminCommands.AccountUser,
                 [
                     Pair(DirectAdminFields.Action, DirectAdminFields.ActionCreate),
                     Pair(DirectAdminFields.Add, DirectAdminFields.AddSubmit),
@@ -142,7 +148,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
                     Pair(DirectAdminFields.PasswordConfirmation, user.Password),
                     Pair(DirectAdminFields.Domain, user.Domain),
                     Pair(DirectAdminFields.Package, user.PackageName),
-                    Pair(DirectAdminFields.Ip, DirectAdminFields.IpAssign),
+                    Pair(DirectAdminFields.Ip, user.IsReseller ? DirectAdminFields.IpAssign : user.IpAddress ?? DirectAdminFields.IpAssign),
                     Pair(DirectAdminFields.Notify, DirectAdminFields.No),
                 ],
                 [user.Username, user.Email, user.Password, user.Domain, user.PackageName]),
@@ -214,7 +220,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
     }
 
     /// <inheritdoc/>
-    public Task<DirectAdminResult<string>> CreateLoginUrlAsync(string username, CancellationToken ct)
+    public Task<DirectAdminResult<string>> CreateLoginUrlAsync(string username, string? targetPath, CancellationToken ct)
     {
         // The key is created as the account itself (reseller|user), so the address signs in to that account only.
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyBytes)).ToLowerInvariant();
@@ -229,7 +235,7 @@ internal sealed class DirectAdminApiClient : IDirectAdminApi
                 Pair(DirectAdminFields.Key, secret),
                 Pair(DirectAdminFields.KeyConfirmation, secret),
                 Pair(DirectAdminFields.Expiry, DirectAdminFields.ExpiryFiveMinutes),
-                Pair(DirectAdminFields.RedirectUrl, DirectAdminFields.RedirectRoot),
+                Pair(DirectAdminFields.RedirectUrl, targetPath ?? DirectAdminFields.RedirectRoot),
             ],
             [username, name, secret],
             username);

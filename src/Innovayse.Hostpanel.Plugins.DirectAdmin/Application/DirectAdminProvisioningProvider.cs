@@ -17,7 +17,8 @@ namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Application;
 /// <summary>
 /// The DirectAdmin control panel as a Hostpanel provisioning plugin (<see cref="IProvisioningPanelPlugin"/>, with the
 /// login details of <see cref="IProvisioningPanelLoginPlugin"/> and the package listing of
-/// <see cref="IProvisioningPanelPackagesPlugin"/>). One
+/// <see cref="IProvisioningPanelPackagesPlugin"/>, the account name rules of <see cref="IProvisioningPanelAccountRulesPlugin"/>
+/// and the reseller accounts of <see cref="IProvisioningPanelResellerPlugin"/>). One
 /// instance serves every DirectAdmin server: each call carries its server, and the plugin keeps no state between calls.
 /// An account's provisioning reference is its DirectAdmin user name, which the host chooses and stores before the first
 /// create, so a repeated create finds the account and answers <see cref="PanelOperationOutcome.AlreadyApplied"/>.
@@ -29,7 +30,7 @@ namespace Innovayse.Hostpanel.Plugins.DirectAdmin.Application;
 /// the server, and sees the accounts that user owns. The panel's own sentences are classified into a
 /// <see cref="PanelRefusalReason"/> and never returned or logged.
 /// </remarks>
-public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, IProvisioningPanelLoginPlugin, IProvisioningPanelPackagesPlugin
+public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, IProvisioningPanelLoginPlugin, IProvisioningPanelPackagesPlugin, IProvisioningPanelAccountRulesPlugin, IProvisioningPanelResellerPlugin
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "directadmin";
@@ -72,17 +73,34 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
     }
 
     /// <inheritdoc/>
-    public async Task<PanelCreateResult> CreateAccountAsync(PanelCreateAccountContext context, CancellationToken ct)
+    public Task<PanelCreateResult> CreateAccountAsync(PanelCreateAccountContext context, CancellationToken ct)
     {
-        // The plugin serves user accounts only. A reseller is refused and never created as a user in its place.
-        if (context.Level == PanelAccountLevel.Reseller)
-        {
-            Logger.LogWarning(
-                "DirectAdmin create for service {ServiceId} was refused before any request: reseller accounts are not supported.",
-                context.Service.ServiceId);
-            return PanelCreateResult.Refused(PanelRefusalReason.Other);
-        }
+        // The level the host asks for decides the kind of account, so a reseller is never created as a user in its place.
+        return CreateAsync(context, context.Level == PanelAccountLevel.Reseller, ct);
+    }
 
+    /// <inheritdoc/>
+    public Task<PanelCreateResult> CreateResellerAsync(PanelCreateAccountContext context, CancellationToken ct)
+    {
+        return CreateAsync(context, true, ct);
+    }
+
+    /// <inheritdoc/>
+    public Task<PanelAccountNamesCheck> CheckAccountNamesAsync(PanelAccountNamesContext context, CancellationToken ct)
+    {
+        // The panel's fixed rules only, with no request: a name that was not given is not checked and reads accepted.
+        var username = context.Username is null || DirectAdminUsernames.IsValid(context.Username);
+        var domain = context.DomainName is null || DirectAdminDomains.IsValid(context.DomainName);
+        return Task.FromResult(new PanelAccountNamesCheck(username, domain));
+    }
+
+    /// <summary>Creates a user or a reseller account, idempotent on the user name.</summary>
+    /// <param name="context">The server, service, client, package, domain, user name and initial password.</param>
+    /// <param name="reseller"><see langword="true"/> to create a reseller account, <see langword="false"/> for a user.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Created, already existing or refused.</returns>
+    private async Task<PanelCreateResult> CreateAsync(PanelCreateAccountContext context, bool reseller, CancellationToken ct)
+    {
         var username = context.Username;
         if (!DirectAdminUsernames.IsValid(username))
         {
@@ -92,6 +110,15 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
         if (!DirectAdminDomains.IsValid(context.DomainName))
         {
             return PanelCreateResult.Refused(PanelRefusalReason.DomainInvalid);
+        }
+
+        // An address option that is not an address is refused before any request, never silently replaced by "assign".
+        if (!DirectAdminProductOptions.TryReadAddress(context.ProductOptions, out var address))
+        {
+            Logger.LogWarning(
+                "DirectAdmin create for service {ServiceId} was refused before any request: the ip product option is not an address.",
+                context.Service.ServiceId);
+            return PanelCreateResult.Refused(PanelRefusalReason.Other);
         }
 
         // DirectAdmin requires a contact address and the plugin does not invent one: a made up mailbox would be the
@@ -112,15 +139,16 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             return PanelCreateResult.Refused(PanelRefusalReason.AccessDenied);
         }
 
-        var users = await api.ListUsersAsync(ct);
-        if (users.Refusal is { } listing)
+        var wanted = reseller ? DirectAdminAccountKind.Reseller : DirectAdminAccountKind.User;
+        var (held, listing) = await ListedKindAsync(api, username, ct);
+        if (listing is { } listed)
         {
-            return PanelCreateResult.Refused(listing);
+            return PanelCreateResult.Refused(listed);
         }
 
-        if (users.Value.Contains(username, StringComparer.Ordinal))
+        if (held != DirectAdminAccountKind.None)
         {
-            return await ExistingAccountAsync(api, username, ct);
+            return await ExistingAccountAsync(api, username, held, wanted, ct);
         }
 
         var packages = await api.ListPackagesAsync(ct);
@@ -135,7 +163,7 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
         }
 
         var created = await api.CreateUserAsync(
-            new DirectAdminNewUser(username, context.Password, email, context.DomainName, context.Package.Name),
+            new DirectAdminNewUser(username, context.Password, email, context.DomainName, context.Package.Name, address, reseller),
             ct);
         if (created.Refusal is not { } refusal)
         {
@@ -145,10 +173,10 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
 
         // The answer of an earlier attempt may have been lost, or a concurrent attempt may have won: a refusal is only
         // final when the account is still not there.
-        var after = await api.ListUsersAsync(ct);
-        if (after.Refusal is null && after.Value.Contains(username, StringComparer.Ordinal))
+        var (after, afterListing) = await ListedKindAsync(api, username, ct);
+        if (afterListing is null && after != DirectAdminAccountKind.None)
         {
-            return await ExistingAccountAsync(api, username, ct);
+            return await ExistingAccountAsync(api, username, after, wanted, ct);
         }
 
         Logger.LogWarning("DirectAdmin refused to create the account of service {ServiceId} ({Reason}).", context.Service.ServiceId, refusal);
@@ -182,13 +210,13 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             return PanelActionResult.Refused(PanelRefusalReason.AccessDenied);
         }
 
-        var (presence, denied) = await PresenceAsync(api, username, ct);
-        if (presence == DirectAdminAccountPresence.Refused)
+        var found = await LocateAsync(api, username, ct);
+        if (found.Presence == DirectAdminAccountPresence.Refused)
         {
-            return PanelActionResult.Refused(denied ?? PanelRefusalReason.Other);
+            return PanelActionResult.Refused(found.Reason ?? PanelRefusalReason.Other);
         }
 
-        if (presence == DirectAdminAccountPresence.Absent)
+        if (found.Presence == DirectAdminAccountPresence.Absent)
         {
             return PanelActionResult.AlreadyDone();
         }
@@ -201,8 +229,8 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
         }
 
         // A refused delete is only a failure when the account is still there.
-        var (after, _) = await PresenceAsync(api, username, ct);
-        return after == DirectAdminAccountPresence.Absent
+        var after = await LocateAsync(api, username, ct);
+        return after.Presence == DirectAdminAccountPresence.Absent
             ? PanelActionResult.AlreadyDone()
             : PanelActionResult.Refused(refusal);
     }
@@ -215,17 +243,11 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             context.Service,
             PanelActionResult.Refused,
             PanelActionResult.NotFound(),
-            async (api, username) =>
+            async (api, username, current) =>
             {
-                // The account is read first: a repeat after success must answer AlreadyApplied even when the package
+                // The account was read first: a repeat after success must answer AlreadyApplied even when the package
                 // has since left the reseller's list.
-                var current = await api.GetUserAsync(username, ct);
-                if (current.Refusal is { } reading)
-                {
-                    return PanelActionResult.Refused(reading);
-                }
-
-                if (string.Equals(current.Value.PackageName, context.Package.Name, StringComparison.Ordinal))
+                if (string.Equals(current.PackageName, context.Package.Name, StringComparison.Ordinal))
                 {
                     return PanelActionResult.AlreadyDone();
                 }
@@ -254,7 +276,7 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             context.Service,
             PanelActionResult.Refused,
             PanelActionResult.NotFound(),
-            async (api, username) => ToActionResult(await api.ChangePasswordAsync(username, context.NewPassword, ct)),
+            async (api, username, _) => ToActionResult(await api.ChangePasswordAsync(username, context.NewPassword, ct)),
             ct);
     }
 
@@ -266,9 +288,11 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             context.Service,
             PanelSsoResult.Refused,
             PanelSsoResult.NotFound(),
-            async (api, username) =>
+            async (api, username, _) =>
             {
-                var link = await api.CreateLoginUrlAsync(username, ct);
+                // A target the plugin cannot vouch for is dropped and the landing page opens, as the contract allows.
+                var target = DirectAdminPaths.IsAccepted(context.TargetPath) ? context.TargetPath : null;
+                var link = await api.CreateLoginUrlAsync(username, target, ct);
                 return link.Refusal is { } refusal ? PanelSsoResult.Refused(refusal) : PanelSsoResult.Issued(link.Value);
             },
             ct);
@@ -282,14 +306,8 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             context.Service,
             PanelUsageResult.Refused,
             PanelUsageResult.NotFound(),
-            async (api, username) =>
+            async (api, username, limits) =>
             {
-                var limits = await api.GetUserAsync(username, ct);
-                if (limits.Refusal is { } reading)
-                {
-                    return PanelUsageResult.Refused(reading);
-                }
-
                 var used = await api.GetUsageAsync(username, ct);
                 if (used.Refusal is { } measuring)
                 {
@@ -299,17 +317,17 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
                 // DirectAdmin reports no inode figure, so the inode members stay empty.
                 return PanelUsageResult.Read(new PanelUsage(
                     used.Value.DiskBytes,
-                    limits.Value.Limits.DiskBytes,
+                    limits.Limits.DiskBytes,
                     used.Value.BandwidthBytes,
-                    limits.Value.Limits.BandwidthBytes,
+                    limits.Limits.BandwidthBytes,
                     _time.GetUtcNow())
                 {
                     MailboxesUsed = used.Value.Mailboxes,
-                    MailboxesLimit = limits.Value.Limits.Mailboxes,
+                    MailboxesLimit = limits.Limits.Mailboxes,
                     DatabasesUsed = used.Value.Databases,
-                    DatabasesLimit = limits.Value.Limits.Databases,
+                    DatabasesLimit = limits.Limits.Databases,
                     DomainsUsed = used.Value.Domains,
-                    DomainsLimit = limits.Value.Limits.Domains,
+                    DomainsLimit = limits.Limits.Domains,
                 });
             },
             ct);
@@ -323,17 +341,11 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             context.Service,
             LoginDetailsResult.Refused,
             LoginDetailsResult.NotFound(),
-            async (api, username) =>
+            (api, username, user) =>
             {
-                var user = await api.GetUserAsync(username, ct);
-                if (user.Refusal is { } reading)
-                {
-                    return LoginDetailsResult.Refused(reading);
-                }
-
                 // DirectAdmin never reveals a stored password, so the details carry none. The sign in page is the
                 // panel's own address, which holds no credential.
-                return LoginDetailsResult.Done(new PanelLoginDetails(username, null, user.Value.Domain, user.Value.IpAddress, api.ControlPanelUrl));
+                return Task.FromResult(LoginDetailsResult.Done(new PanelLoginDetails(username, null, user.Domain, user.IpAddress, api.ControlPanelUrl)));
             },
             ct);
     }
@@ -383,7 +395,9 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
         var api = ApiFor(context.Server);
         if (api is null)
         {
-            return PanelConnectionTestResult.Failed(PanelConnectionOutcome.NotConfigured);
+            // A server without a user or a secret has nothing to test with; any other unusable server (its address) is not configured.
+            return PanelConnectionTestResult.Failed(
+                DirectAdminEndpoint.HasCredentials(context.Server) ? PanelConnectionOutcome.NotConfigured : PanelConnectionOutcome.CredentialsMissing);
         }
 
         try
@@ -414,53 +428,65 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
     }
 
     /// <inheritdoc/>
-    public async Task<PanelAccountListResult> ListAccountsAsync(PanelListAccountsContext context, CancellationToken ct)
+    public Task<PanelAccountListResult> ListAccountsAsync(PanelListAccountsContext context, CancellationToken ct)
     {
-        // The plugin serves user accounts only; it never lists users as if they were the resellers that were asked for.
-        if (context.Level == PanelAccountLevel.Reseller)
-        {
-            return PanelAccountListResult.Refused(PanelRefusalReason.Other);
-        }
+        return ListPageAsync(context, context.Level == PanelAccountLevel.Reseller, ct);
+    }
 
+    /// <inheritdoc/>
+    public Task<PanelAccountListResult> ListResellersAsync(PanelListAccountsContext context, CancellationToken ct)
+    {
+        return ListPageAsync(context, true, ct);
+    }
+
+    /// <summary>Lists one page of the users or of the resellers the credentials own.</summary>
+    /// <param name="context">The server and the cursor of the page wanted.</param>
+    /// <param name="resellers"><see langword="true"/> to list the reseller accounts, <see langword="false"/> for the users.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A page, or a refusal.</returns>
+    private async Task<PanelAccountListResult> ListPageAsync(PanelListAccountsContext context, bool resellers, CancellationToken ct)
+    {
         var api = ApiFor(context.Server);
         if (api is null)
         {
             return PanelAccountListResult.Refused(PanelRefusalReason.AccessDenied);
         }
 
-        var users = await api.ListUsersAsync(ct);
-        if (users.Refusal is { } listing)
+        var names = resellers ? await api.ListResellersAsync(ct) : await api.ListUsersAsync(ct);
+        if (names.Refusal is { } listing)
         {
             return PanelAccountListResult.Refused(listing);
         }
 
         // The cursor is the last user name of the previous page, so the listing stays complete and free of repeats
         // even when accounts are created or removed between two pages.
-        var window = users.Value
+        var window = names.Value
             .Where(username => context.Cursor is null || string.CompareOrdinal(username, context.Cursor) > 0)
+            .Distinct(StringComparer.Ordinal)
             .OrderBy(username => username, StringComparer.Ordinal)
             .Take(AccountsPerPage + 1)
             .ToList();
         var page = window.Take(AccountsPerPage).ToList();
 
+        // DirectAdmin has no command that returns the configuration of several users at once, so each account of the page
+        // costs one read; the page size bounds the cost of a call.
         var accounts = new List<PanelAccount>(page.Count);
         foreach (var username in page)
         {
-            var user = await api.GetUserAsync(username, ct);
-            if (user.Refusal is { } reading)
+            var found = await LocateAsync(api, username, ct);
+            if (found.Presence == DirectAdminAccountPresence.Absent)
             {
                 // An account removed since the listing is not a failure of the listing; it is simply no longer there.
-                var (presence, _) = await PresenceAsync(api, username, ct);
-                if (presence == DirectAdminAccountPresence.Absent)
-                {
-                    continue;
-                }
-
-                return PanelAccountListResult.Refused(reading);
+                continue;
             }
 
-            var status = user.Value.Suspended ? PanelAccountStatus.Suspended : PanelAccountStatus.Active;
-            accounts.Add(new PanelAccount(username, user.Value.Domain, status, user.Value.PackageName, api.ControlPanelUrl));
+            if (found.User is not { } user)
+            {
+                return PanelAccountListResult.Refused(found.Reason ?? PanelRefusalReason.Other);
+            }
+
+            var status = user.Suspended ? PanelAccountStatus.Suspended : PanelAccountStatus.Active;
+            accounts.Add(new PanelAccount(username, user.Domain, status, user.PackageName, api.ControlPanelUrl));
         }
 
         var next = window.Count > AccountsPerPage ? page[^1] : null;
@@ -493,56 +519,111 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
     /// <summary>Answers the existing account of a create that found its user name already taken.</summary>
     /// <param name="api">The client of the server.</param>
     /// <param name="username">The user name, which is the reference.</param>
+    /// <param name="held">The kind of account the panel holds under the user name.</param>
+    /// <param name="wanted">The kind of account the create asked for.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns><c>AlreadyApplied</c> with the reference and the account's domain, so the host can tell its own earlier attempt from a stranger's account.</returns>
-    private static async Task<PanelCreateResult> ExistingAccountAsync(IDirectAdminApi api, string username, CancellationToken ct)
+    /// <returns>
+    /// <c>AlreadyApplied</c> with the reference and the account's domain when the kinds agree, so the host can tell its own
+    /// earlier attempt from a stranger's account; a refusal when the name is held by the other kind of account, because the
+    /// create never leaves an ordinary account standing in for a reseller or the other way round.
+    /// </returns>
+    private static async Task<PanelCreateResult> ExistingAccountAsync(
+        IDirectAdminApi api,
+        string username,
+        DirectAdminAccountKind held,
+        DirectAdminAccountKind wanted,
+        CancellationToken ct)
     {
+        if (held != wanted)
+        {
+            return PanelCreateResult.Refused(PanelRefusalReason.Other);
+        }
+
         var user = await api.GetUserAsync(username, ct);
         var domain = user.Refusal is null ? user.Value.Domain : null;
         return PanelCreateResult.AlreadyExists(username, domain, api.ControlPanelUrl);
     }
 
     /// <summary>
-    /// Finds out whether the panel holds the account of a reference. It reads the list of users instead of asking for the
-    /// one account, because DirectAdmin answers the same generic error for an account that does not exist and for one the
-    /// signed in user does not own, so a single read could not tell a missing account from a refusal without reading the
-    /// panel's sentence. The list is the accounts the user owns.
+    /// Finds an account on the panel. The account is asked for by name first, which is one request whatever the size of the
+    /// reseller. Only when that read is refused is the list of accounts read, because DirectAdmin answers the same generic
+    /// error for an account that does not exist and for one the signed in user does not own, so the refusal alone could not
+    /// tell a missing account from one that cannot be read without reading the panel's sentence.
     /// </summary>
     /// <param name="api">The client of the server.</param>
     /// <param name="username">The reference, or <see langword="null"/> when the host has none (then there is no account).</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The presence and, for a refused listing, the reason.</returns>
-    private static async Task<(DirectAdminAccountPresence Presence, PanelRefusalReason? Reason)> PresenceAsync(
-        IDirectAdminApi api,
-        string? username,
-        CancellationToken ct)
+    /// <returns>The account with its configuration, its absence, or the reason the panel would not say.</returns>
+    private static async Task<DirectAdminLookup> LocateAsync(IDirectAdminApi api, string? username, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(username))
         {
-            return (DirectAdminAccountPresence.Absent, null);
+            return DirectAdminLookup.Absent;
         }
 
-        var users = await api.ListUsersAsync(ct);
-        if (users.Refusal is { } refusal)
+        var user = await api.GetUserAsync(username, ct);
+        if (user.Refusal is not { } refusal)
         {
-            return (DirectAdminAccountPresence.Refused, refusal);
+            return DirectAdminLookup.Present(user.Value);
         }
 
-        return users.Value.Contains(username, StringComparer.Ordinal)
-            ? (DirectAdminAccountPresence.Present, null)
-            : (DirectAdminAccountPresence.Absent, null);
+        // Rejected credentials are not a missing account, and the list would be refused the same way.
+        if (refusal == PanelRefusalReason.AccessDenied)
+        {
+            return DirectAdminLookup.Refused(refusal);
+        }
+
+        var (kind, listing) = await ListedKindAsync(api, username, ct);
+        if (listing is { } denied)
+        {
+            return DirectAdminLookup.Refused(denied);
+        }
+
+        // An account that is listed but cannot be read is a refusal of the read, not an absent account.
+        return kind == DirectAdminAccountKind.None ? DirectAdminLookup.Absent : DirectAdminLookup.Refused(refusal);
     }
 
     /// <summary>
-    /// Runs an operation on an account the panel holds. An unusable server and a listing the panel refuses end as a
-    /// refusal, and an account the panel does not hold ends as the operation's own "not found" answer.
+    /// Reads which kind of account the panel lists under a user name, from the lists of users and of resellers. A reseller may
+    /// be listed in both, and then it is a reseller. Credentials that may not list resellers (a reseller's own login) see
+    /// no reseller, so a refusal of that list is read as an empty list, while a refusal of the list of users is returned.
+    /// </summary>
+    /// <param name="api">The client of the server.</param>
+    /// <param name="username">The user name.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The kind, or the reason the list of users was refused.</returns>
+    private static async Task<(DirectAdminAccountKind Kind, PanelRefusalReason? Refusal)> ListedKindAsync(
+        IDirectAdminApi api,
+        string username,
+        CancellationToken ct)
+    {
+        var users = await api.ListUsersAsync(ct);
+        if (users.Refusal is { } refusal)
+        {
+            return (DirectAdminAccountKind.None, refusal);
+        }
+
+        var resellers = await api.ListResellersAsync(ct);
+        if (resellers.Refusal is null && resellers.Value.Contains(username, StringComparer.Ordinal))
+        {
+            return (DirectAdminAccountKind.Reseller, null);
+        }
+
+        return users.Value.Contains(username, StringComparer.Ordinal)
+            ? (DirectAdminAccountKind.User, null)
+            : (DirectAdminAccountKind.None, null);
+    }
+
+    /// <summary>
+    /// Runs an operation on an account the panel holds. An unusable server and an account the panel would not describe end as
+    /// a refusal, and an account the panel does not hold ends as the operation's own "not found" answer.
     /// </summary>
     /// <typeparam name="TResult">The result type of the operation.</typeparam>
     /// <param name="server">The server the account lives on.</param>
     /// <param name="service">The service and its account reference.</param>
     /// <param name="refused">Builds the operation's refusal from a reason.</param>
     /// <param name="whenAbsent">The answer when the panel holds no such account.</param>
-    /// <param name="act">The operation itself, given the client and the user name.</param>
+    /// <param name="act">The operation itself, given the client, the user name and the account's configuration just read.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The operation's answer.</returns>
     private async Task<TResult> OnAccountAsync<TResult>(
@@ -550,7 +631,7 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
         PanelService service,
         Func<PanelRefusalReason, TResult> refused,
         TResult whenAbsent,
-        Func<IDirectAdminApi, string, Task<TResult>> act,
+        Func<IDirectAdminApi, string, DirectAdminUser, Task<TResult>> act,
         CancellationToken ct)
     {
         var api = ApiFor(server);
@@ -559,18 +640,18 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             return refused(PanelRefusalReason.AccessDenied);
         }
 
-        var (presence, denied) = await PresenceAsync(api, service.ProvisioningRef, ct);
-        if (presence == DirectAdminAccountPresence.Refused)
+        var found = await LocateAsync(api, service.ProvisioningRef, ct);
+        if (found.Presence == DirectAdminAccountPresence.Refused)
         {
-            return refused(denied ?? PanelRefusalReason.Other);
+            return refused(found.Reason ?? PanelRefusalReason.Other);
         }
 
-        if (presence == DirectAdminAccountPresence.Absent || service.ProvisioningRef is null)
+        if (found.User is not { } user || service.ProvisioningRef is not { } username)
         {
             return whenAbsent;
         }
 
-        return await act(api, service.ProvisioningRef);
+        return await act(api, username, user);
     }
 
     /// <summary>Moves an account to the suspended or the active state, and leaves it alone when it is there already.</summary>
@@ -586,16 +667,10 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             service,
             PanelActionResult.Refused,
             PanelActionResult.NotFound(),
-            async (api, username) =>
+            async (api, username, current) =>
             {
-                var current = await api.GetUserAsync(username, ct);
-                if (current.Refusal is { } reading)
-                {
-                    return PanelActionResult.Refused(reading);
-                }
-
                 // The panel's command toggles, so it is sent only when the account is not in the wanted state yet.
-                if (current.Value.Suspended == suspended)
+                if (current.Suspended == suspended)
                 {
                     return PanelActionResult.AlreadyDone();
                 }

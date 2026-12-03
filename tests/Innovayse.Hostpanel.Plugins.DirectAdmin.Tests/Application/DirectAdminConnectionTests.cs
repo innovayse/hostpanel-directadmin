@@ -27,14 +27,56 @@ public sealed class DirectAdminConnectionTests
         Assert.Equal(2, result.AccountCount);
     }
 
-    /// <summary>A server saved without a token is not configured, and nothing is sent.</summary>
-    [Fact]
-    public async Task TestConnectionAsync_NoToken_IsNotConfigured()
+    /// <summary>A server saved without a secret or without a user has no credentials, and nothing is sent.</summary>
+    /// <param name="withSecret">Whether the server carries a secret.</param>
+    /// <param name="withUser">Whether the server carries a user.</param>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task TestConnectionAsync_NoCredential_IsCredentialsMissing(bool withSecret, bool withUser)
     {
-        var result = await Harness.Provider.TestConnectionAsync(new PanelTestConnectionContext(ProviderHarness.Server(secret: null)), CancellationToken.None);
+        var server = ProviderHarness.Server(
+            withSecret ? FakeDirectAdminPanel.ResellerSecret : null,
+            withUser ? FakeDirectAdminPanel.ResellerName : null);
+
+        var result = await Harness.Provider.TestConnectionAsync(new PanelTestConnectionContext(server), CancellationToken.None);
+
+        Assert.Equal(PanelConnectionOutcome.CredentialsMissing, result.Outcome);
+        Assert.Empty(Harness.Panel.Requests);
+    }
+
+    /// <summary>A server whose address cannot be used is not configured, though it has credentials.</summary>
+    [Fact]
+    public async Task TestConnectionAsync_UnusableAddress_IsNotConfigured()
+    {
+        var server = new PanelServerConnection(7, "server-one", "da.example.test/path", null, null, true, FakeDirectAdminPanel.ResellerName, null, FakeDirectAdminPanel.ResellerSecret);
+
+        var result = await Harness.Provider.TestConnectionAsync(new PanelTestConnectionContext(server), CancellationToken.None);
 
         Assert.Equal(PanelConnectionOutcome.NotConfigured, result.Outcome);
         Assert.Empty(Harness.Panel.Requests);
+    }
+
+    /// <summary>A host that fills the password member and leaves the token empty is served: the password signs in.</summary>
+    [Fact]
+    public async Task TestConnectionAsync_PasswordMemberOnly_SignsInWithIt()
+    {
+        var server = new PanelServerConnection(7, "server-one", "da.example.test", null, null, true, FakeDirectAdminPanel.ResellerName, null, null, null, FakeDirectAdminPanel.ResellerSecret);
+
+        var result = await Harness.Provider.TestConnectionAsync(new PanelTestConnectionContext(server), CancellationToken.None);
+
+        Assert.Equal(PanelConnectionOutcome.Connected, result.Outcome);
+    }
+
+    /// <summary>When both the token and the password are saved, the token (the login key) is used.</summary>
+    [Fact]
+    public async Task TestConnectionAsync_TokenAndPassword_UsesTheToken()
+    {
+        var server = new PanelServerConnection(7, "server-one", "da.example.test", null, null, true, FakeDirectAdminPanel.ResellerName, null, FakeDirectAdminPanel.ResellerSecret, null, "not-the-key");
+
+        var result = await Harness.Provider.TestConnectionAsync(new PanelTestConnectionContext(server), CancellationToken.None);
+
+        Assert.Equal(PanelConnectionOutcome.Connected, result.Outcome);
     }
 
     /// <summary>A panel that rejects the credentials is an authentication failure.</summary>
