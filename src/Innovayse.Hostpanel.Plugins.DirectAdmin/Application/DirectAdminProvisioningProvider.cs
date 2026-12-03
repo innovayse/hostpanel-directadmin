@@ -341,11 +341,11 @@ public sealed class DirectAdminProvisioningProvider : ProvisioningProviderBase, 
             context.Service,
             LoginDetailsResult.Refused,
             LoginDetailsResult.NotFound(),
-            async (api, username, user) =>
+            (api, username, user) =>
             {
                 // DirectAdmin never reveals a stored password, so the details carry none. The sign in page is the
                 // panel's own address, which holds no credential.
-                return LoginDetailsResult.Done(new PanelLoginDetails(username, null, user.Domain, user.IpAddress, api.ControlPanelUrl));
+                return Task.FromResult(LoginDetailsResult.Done(new PanelLoginDetails(username, null, user.Domain, user.IpAddress, api.ControlPanelUrl)));
             },
             ct);
     }
